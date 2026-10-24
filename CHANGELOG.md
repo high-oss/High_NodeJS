@@ -6,6 +6,11 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [0.1.0] — 2026-10-24
 
+Coverage: 28 of the 31 operations in the pinned spec — 27 authenticated
+operations across five namespaces (`auth`, `orders`, `portfolio`, `scrips`,
+`market`) plus the public instrument list. Not wrapped: token validation and
+the consent flow (generate and consume).
+
 ### Added
 
 - `scrips.intraday`, covering `POST /scrips/intraday`: OHLCV candles for the

@@ -191,10 +191,34 @@ const c = await high.scrips.historical({
 });
 c.close[0];               // not c[0].close
 
+// intraday is the most recent session's candles, so it works on a weekend or
+// holiday; name the instrument by tradingSymbol instead if you prefer
+const today = await high.scrips.intraday({ tradingSymbol: 'RELIANCE-EQ', interval: '5m' });
+today.close[0];
+
 // positions and holdings both have `snapshot`, with different shapes
 (await high.portfolio.positions()).snapshot.totalPL;
 (await high.portfolio.holdings()).snapshot.investment;
+
+// stop-loss and target place or amend an exit order on an open position.
+// Quantity comes from the live position, never from the caller. Both need a
+// registered static IP and are never retried.
+const stop = await high.portfolio.setStoploss({
+  tradingSymbol: 'RELIANCE-EQ', flavor: 'REGULAR', productType: 'INTRADAY', triggerPrice: 2400,
+});
+stop.action;   // 'PLACED' or 'MODIFIED'
+stop.orderId;
+
+const target = await high.portfolio.setTarget({
+  tradingSymbol: 'RELIANCE-EQ', flavor: 'REGULAR', productType: 'INTRADAY', targetPrice: 2600,
+});
+target.limitPrice; // same as the target price
 ```
+
+The runnable versions live in [`examples/`](./examples):
+[`intraday-candles.mjs`](./examples/intraday-candles.mjs) and
+[`position-stoploss-target.mjs`](./examples/position-stoploss-target.mjs).
+The stop-loss one places real exit orders, so read its header before running it.
 
 ### Instrument list
 
