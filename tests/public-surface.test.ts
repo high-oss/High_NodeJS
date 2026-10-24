@@ -48,8 +48,8 @@ describe('public surface', () => {
       auth: ['generateAccessToken'],
       instruments: ['stream', 'list'],
       orders: ['place', 'modify', 'get', 'cancel', 'list', 'trades', 'tradesFor', 'charges', 'margin'],
-      portfolio: ['positions', 'holdings', 'funds', 'convertPosition', 'exitAllPositions', 'exitPosition'],
-      scrips: ['quotes', 'ohlc', 'depth', 'expiries', 'futureData', 'historical', 'optionChain'],
+      portfolio: ['positions', 'holdings', 'funds', 'convertPosition', 'exitAllPositions', 'exitPosition', 'setStoploss', 'setTarget'],
+      scrips: ['quotes', 'ohlc', 'depth', 'expiries', 'futureData', 'historical', 'intraday', 'optionChain'],
       market: ['status'],
     };
     let count = 0;
@@ -60,11 +60,11 @@ describe('public surface', () => {
         count += 1;
       }
     }
-    // The spec has 28 operations; the SDK covers 25 of them — login, the two
-    // consent operations and token introspection are deliberately excluded.
+    // The spec has 31 operations; the SDK covers 28 of them — token validation,
+    // the consent flow (generate and consume) are deliberately excluded.
     // The instrument list operation is exposed as two methods (stream, list),
-    // so the method count (26) is one higher than the operation count (25).
-    expect(count).toBe(26);
+    // so the method count (29) is one higher than the operation count (28).
+    expect(count).toBe(29);
   });
 
   it('ships exactly one runtime dependency: ws, for the datafeed socket', async () => {

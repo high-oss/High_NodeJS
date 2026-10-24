@@ -4,6 +4,31 @@ All notable changes to this package are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.1.0] — 2026-10-24
+
+### Added
+
+- `scrips.intraday`, covering `POST /scrips/intraday`: OHLCV candles for the
+  most recent trading session, in the same columnar shape as `historical`.
+  Works over a weekend or holiday.
+- `portfolio.setStoploss` and `portfolio.setTarget`, covering
+  `PATCH /portfolio/positions/stoploss` and `/target`. Each places a new exit
+  order on an open position or amends the existing one, and returns a
+  `PositionRiskOrderResult`. The quantity comes from the live position. Both
+  need a registered static IP and are never retried.
+- Exported request types `IntradayRequest`, `SetStoplossRequest` and
+  `SetTargetRequest`.
+
+### Changed
+
+- The spec is pinned to commit `c1f37de` and the types are regenerated from it.
+- `scrips.historical` accepts `exchangeSegment` with `scripCode` in place of
+  `tradingSymbol`. `tradingSymbol` is no longer required by the request type.
+
+### Removed
+
+- The `logo` field is removed from `ScripInfo`. The API no longer returns it.
+
 ## [0.0.1] — 2026-09-28
 
 First release. Pre-1.0: the surface may still change.

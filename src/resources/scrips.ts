@@ -12,6 +12,7 @@ type Json<T> = T extends { content: { 'application/json': infer B } } ? B : neve
 export type QuotesRequest = Json<paths['/scrips/quotes']['post']['requestBody']>;
 export type OhlcRequest = Json<paths['/scrips/ohlc']['post']['requestBody']>;
 export type HistoricalRequest = Json<paths['/scrips/historical']['post']['requestBody']>;
+export type IntradayRequest = Json<paths['/scrips/intraday']['post']['requestBody']>;
 export type OptionChainRequest = Json<paths['/scrips/option-chain']['post']['requestBody']>;
 
 /**
@@ -62,6 +63,14 @@ export class ScripsResource {
    */
   historical(body: HistoricalRequest, signal?: AbortSignal): Promise<Schemas['HistoricalCandles']> {
     return request(this.config, { method: 'POST', path: '/scrips/historical', auth: 'bearer', body, signal });
+  }
+
+  /**
+   * Candles for the most recent trading session, same columnar shape as
+   * `historical`. Works over a weekend or holiday.
+   */
+  intraday(body: IntradayRequest, signal?: AbortSignal): Promise<Schemas['HistoricalCandles']> {
+    return request(this.config, { method: 'POST', path: '/scrips/intraday', auth: 'bearer', body, signal });
   }
 
   /** The option chain for one underlying and expiry. */

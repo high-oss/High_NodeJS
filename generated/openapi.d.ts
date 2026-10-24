@@ -312,6 +312,46 @@ export interface paths {
         patch: operations["convert-position"];
         trace?: never;
     };
+    "/portfolio/positions/stoploss": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Set a position stop-loss
+         * @description Places a stop-loss exit order for an open position, or amends the existing one. Quantity is taken from the live position, never from the caller.
+         */
+        patch: operations["set-position-stoploss"];
+        trace?: never;
+    };
+    "/portfolio/positions/target": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Set a position target
+         * @description Places a target (limit) exit order for an open position, or amends the existing one. Quantity is taken from the live position, never from the caller.
+         */
+        patch: operations["set-position-target"];
+        trace?: never;
+    };
     "/portfolio/positions/exit/all": {
         parameters: {
             query?: never;
@@ -483,9 +523,29 @@ export interface paths {
         put?: never;
         /**
          * Historical candles
-         * @description OHLCV candles for one instrument between two Unix timestamps. Each series is a separate array; the same index across them is one candle.
+         * @description OHLCV candles for one instrument, named by tradingSymbol or by exchangeSegment + scripCode between two Unix timestamps. Each series is a separate array; the same index across them is one candle.
          */
         post: operations["historical"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/scrips/intraday": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Intraday candles
+         * @description OHLCV candles of the most recent trading session for one instrument, named by tradingSymbol or by exchangeSegment + scripCode. The window is the last trading day, so it also works over a weekend or holiday. Same columnar shape as historical.
+         */
+        post: operations["intraday"];
         delete?: never;
         options?: never;
         head?: never;
@@ -630,11 +690,6 @@ export interface components {
             segment: string;
             /** @example NSE@2885 */
             scripKey: string;
-            /**
-             * Format: uri
-             * @example https://high-space.blr1.cdn.digitaloceanspaces.com/logos/RELIANCE.png
-             */
-            logo?: string;
             /** @example RELIANCE */
             symbol: string;
             /**
@@ -1277,6 +1332,46 @@ export interface components {
             /** @description One entry per published category. */
             files: components["schemas"]["InstrumentFile"][];
         };
+        /** @description One stop-loss or target exit order, placed new or amended in place. `quantity` is what the order actually covers after clamping to the live position. */
+        PositionRiskOrderResult: {
+            /** @example RELIANCE-EQ */
+            tradingSymbol: string;
+            /** @example NSE */
+            exchangeSegment: string;
+            /** @example 2885 */
+            scripCode: string;
+            /**
+             * @description Which exit leg was set.
+             * @enum {string}
+             */
+            leg: "STOPLOSS" | "TARGET";
+            /**
+             * @description Whether a new exit order was placed or an existing one amended.
+             * @enum {string}
+             */
+            action: "PLACED" | "MODIFIED";
+            /** @enum {string} */
+            flavor: "REGULAR" | "BO" | "CO" | "GTT";
+            /**
+             * @description Broker order id of the exit order. Empty for BO/CO, whose modify endpoint returns no id.
+             * @example 250512000012345
+             */
+            orderId: string;
+            /** @example 60 */
+            quantity: number;
+            /**
+             * @description Trigger price for a stop-loss, limit price for a target.
+             * @example 2400
+             */
+            price: number;
+            /**
+             * @description Limit price a stop-loss will be sent at once triggered: one price tick past the trigger (below for a sell exit, above for a buy). Same as price for a target.
+             * @example 2399.95
+             */
+            limitPrice?: number;
+            /** @example true */
+            isSubmitted: boolean;
+        };
     };
     responses: never;
     parameters: never;
@@ -1809,7 +1904,6 @@ export interface operations {
                      *             "exchange": "NSE",
                      *             "segment": "ES",
                      *             "scripKey": "NSE@2885",
-                     *             "logo": "https://high-space.blr1.cdn.digitaloceanspaces.com/logos/RELIANCE.png",
                      *             "symbol": "RELIANCE",
                      *             "scripName": "Reliance Industries Ltd",
                      *             "marketLot": 1,
@@ -1962,7 +2056,6 @@ export interface operations {
                      *             "exchange": "NSE",
                      *             "segment": "ES",
                      *             "scripKey": "NSE@2885",
-                     *             "logo": "https://high-space.blr1.cdn.digitaloceanspaces.com/logos/RELIANCE.png",
                      *             "symbol": "RELIANCE",
                      *             "scripName": "Reliance Industries Ltd",
                      *             "marketLot": 1,
@@ -1978,7 +2071,6 @@ export interface operations {
                      *             "exchange": "NSE",
                      *             "segment": "ES",
                      *             "scripKey": "NSE@11536",
-                     *             "logo": "https://high-space.blr1.cdn.digitaloceanspaces.com/logos/TCS.png",
                      *             "symbol": "TCS",
                      *             "scripName": "Tata Consultancy Services Ltd",
                      *             "marketLot": 1,
@@ -2063,7 +2155,6 @@ export interface operations {
                      *             "exchange": "NSE",
                      *             "segment": "ES",
                      *             "scripKey": "NSE@2885",
-                     *             "logo": "https://high-space.blr1.cdn.digitaloceanspaces.com/logos/RELIANCE.png",
                      *             "symbol": "RELIANCE",
                      *             "scripName": "Reliance Industries Ltd",
                      *             "marketLot": 1,
@@ -2151,7 +2242,6 @@ export interface operations {
                      *             "exchange": "NSE",
                      *             "segment": "ES",
                      *             "scripKey": "NSE@2885",
-                     *             "logo": "https://high-space.blr1.cdn.digitaloceanspaces.com/logos/RELIANCE.png",
                      *             "symbol": "RELIANCE",
                      *             "scripName": "Reliance Industries Ltd",
                      *             "marketLot": 1,
@@ -2447,7 +2537,6 @@ export interface operations {
                      *             "exchange": "NSE",
                      *             "segment": "ES",
                      *             "scripKey": "NSE@2885",
-                     *             "logo": "https://high-space.blr1.cdn.digitaloceanspaces.com/logos/RELIANCE.png",
                      *             "symbol": "RELIANCE",
                      *             "scripName": "Reliance Industries Ltd",
                      *             "marketLot": 1,
@@ -2543,7 +2632,6 @@ export interface operations {
                      *             "exchange": "NSE",
                      *             "segment": "ES",
                      *             "scripKey": "NSE@2885",
-                     *             "logo": "https://high-space.blr1.cdn.digitaloceanspaces.com/logos/RELIANCE.png",
                      *             "symbol": "RELIANCE",
                      *             "scripName": "Reliance Industries Ltd",
                      *             "marketLot": 1,
@@ -2718,6 +2806,191 @@ export interface operations {
                     "application/json": {
                         requestId: string;
                         data: components["schemas"]["PositionConvertResult"];
+                    };
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    "set-position-stoploss": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /**
+                     * @description Trading symbol from the instrument list. Required unless exchangeSegment + scripCode are sent.
+                     * @example RELIANCE-EQ
+                     */
+                    tradingSymbol?: string;
+                    /**
+                     * @description Exchange segment. Required when tradingSymbol is not sent.
+                     * @example NSE
+                     * @enum {string}
+                     */
+                    exchangeSegment?: "NSE" | "BSE" | "NSEFO" | "BSEFO" | "NSECDSFO" | "BSECDSFO" | "MCXFO";
+                    /**
+                     * @description Broker scrip code (token). Required when tradingSymbol is not sent.
+                     * @example 2885
+                     */
+                    scripCode?: string;
+                    /**
+                     * @description Flavor the exit order is placed under. BO/CO amend the position's own broker-owned leg and must match the flavor GET /portfolio/positions reports. REGULAR places a DAY stop that dies at EOD; GTT places one that carries forward; a GTT exit is still placed against a REGULAR position.
+                     * @example REGULAR
+                     * @enum {string}
+                     */
+                    flavor: "REGULAR" | "BO" | "CO" | "GTT";
+                    /**
+                     * @description Product type of the open position.
+                     * @example INTRADAY
+                     * @enum {string}
+                     */
+                    productType: "INTRADAY" | "DELIVERY";
+                    /**
+                     * @description Existing exit order to modify. Only needed to disambiguate when more than one live exit order matches the position.
+                     * @example 250512000012345
+                     */
+                    orderId?: string;
+                    /**
+                     * @description Stop-loss trigger price. Must be below LTP for a long position, above it for a short.
+                     * @example 2400
+                     */
+                    triggerPrice: number;
+                };
+            };
+        };
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "requestId": "a1b2c3",
+                     *       "data": {
+                     *         "tradingSymbol": "RELIANCE-EQ",
+                     *         "exchangeSegment": "NSE",
+                     *         "scripCode": "2885",
+                     *         "leg": "STOPLOSS",
+                     *         "action": "PLACED",
+                     *         "flavor": "REGULAR",
+                     *         "orderId": "250512000012345",
+                     *         "quantity": 60,
+                     *         "price": 2400,
+                     *         "limitPrice": 2399.95,
+                     *         "isSubmitted": true
+                     *       }
+                     *     }
+                     */
+                    "application/json": {
+                        requestId: string;
+                        data: components["schemas"]["PositionRiskOrderResult"];
+                    };
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    "set-position-target": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /**
+                     * @description Trading symbol from the instrument list. Required unless exchangeSegment + scripCode are sent.
+                     * @example RELIANCE-EQ
+                     */
+                    tradingSymbol?: string;
+                    /**
+                     * @description Exchange segment. Required when tradingSymbol is not sent.
+                     * @example NSE
+                     * @enum {string}
+                     */
+                    exchangeSegment?: "NSE" | "BSE" | "NSEFO" | "BSEFO" | "NSECDSFO" | "BSECDSFO" | "MCXFO";
+                    /**
+                     * @description Broker scrip code (token). Required when tradingSymbol is not sent.
+                     * @example 2885
+                     */
+                    scripCode?: string;
+                    /**
+                     * @description Flavor the exit order is placed under. BO/CO amend the position's own broker-owned leg and must match the flavor GET /portfolio/positions reports. REGULAR places a DAY stop that dies at EOD; GTT places one that carries forward; a GTT exit is still placed against a REGULAR position.
+                     * @example REGULAR
+                     * @enum {string}
+                     */
+                    flavor: "REGULAR" | "BO" | "CO" | "GTT";
+                    /**
+                     * @description Product type of the open position.
+                     * @example INTRADAY
+                     * @enum {string}
+                     */
+                    productType: "INTRADAY" | "DELIVERY";
+                    /**
+                     * @description Existing exit order to modify. Only needed to disambiguate when more than one live exit order matches the position.
+                     * @example 250512000012345
+                     */
+                    orderId?: string;
+                    /**
+                     * @description Target limit price. Must be above LTP for a long position, below it for a short.
+                     * @example 2600
+                     */
+                    targetPrice: number;
+                };
+            };
+        };
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "requestId": "a1b2c3",
+                     *       "data": {
+                     *         "tradingSymbol": "RELIANCE-EQ",
+                     *         "exchangeSegment": "NSE",
+                     *         "scripCode": "2885",
+                     *         "leg": "TARGET",
+                     *         "action": "PLACED",
+                     *         "flavor": "REGULAR",
+                     *         "orderId": "250512000012345",
+                     *         "quantity": 60,
+                     *         "price": 2600,
+                     *         "isSubmitted": true
+                     *       }
+                     *     }
+                     */
+                    "application/json": {
+                        requestId: string;
+                        data: components["schemas"]["PositionRiskOrderResult"];
                     };
                 };
             };
@@ -3317,7 +3590,6 @@ export interface operations {
                      *           "exchange": "NSE",
                      *           "segment": "FO",
                      *           "scripKey": "NSEFO@52190",
-                     *           "logo": "https://high-space.blr1.cdn.digitaloceanspaces.com/logos/RELIANCE.png",
                      *           "symbol": "RELIANCE",
                      *           "underlyingSymbol": "RELIANCE",
                      *           "scripName": "RELIANCE 29 Sep Fut",
@@ -3344,7 +3616,6 @@ export interface operations {
                      *           "exchange": "NSE",
                      *           "segment": "FO",
                      *           "scripKey": "NSEFO@61248",
-                     *           "logo": "https://high-space.blr1.cdn.digitaloceanspaces.com/logos/RELIANCE.png",
                      *           "symbol": "RELIANCE",
                      *           "underlyingSymbol": "RELIANCE",
                      *           "scripName": "RELIANCE 27 Oct Fut",
@@ -3371,7 +3642,6 @@ export interface operations {
                      *           "exchange": "NSE",
                      *           "segment": "FO",
                      *           "scripKey": "NSEFO@70315",
-                     *           "logo": "https://high-space.blr1.cdn.digitaloceanspaces.com/logos/RELIANCE.png",
                      *           "symbol": "RELIANCE",
                      *           "underlyingSymbol": "RELIANCE",
                      *           "scripName": "RELIANCE 24 Nov Fut",
@@ -3423,10 +3693,21 @@ export interface operations {
             content: {
                 "application/json": {
                     /**
-                     * @description Trading symbol from the instrument list.
+                     * @description Trading symbol from the instrument list. Required unless exchangeSegment + scripCode are sent.
                      * @example RELIANCE-EQ
                      */
-                    tradingSymbol: string;
+                    tradingSymbol?: string;
+                    /**
+                     * @description Exchange segment. Required when tradingSymbol is not sent.
+                     * @example NSE
+                     * @enum {string}
+                     */
+                    exchangeSegment?: "NSE" | "BSE" | "NSEFO" | "BSEFO" | "NSECDSFO" | "BSECDSFO" | "MCXFO";
+                    /**
+                     * @description Broker scrip code (token). Required when tradingSymbol is not sent.
+                     * @example 2885
+                     */
+                    scripCode?: string;
                     /**
                      * @description Candle length: m = minutes, h = hours, D/W/M = day, week, month. 3M, 6M and 1Y are passed to the broker without the translation the others get and may come back empty; build them from 1M candles instead.
                      * @example 1D
@@ -3523,6 +3804,118 @@ export interface operations {
             };
         };
     };
+    intraday: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /**
+                     * @description Trading symbol from the instrument list. Required unless exchangeSegment + scripCode are sent.
+                     * @example RELIANCE-EQ
+                     */
+                    tradingSymbol?: string;
+                    /**
+                     * @description Exchange segment. Required when tradingSymbol is not sent.
+                     * @example NSE
+                     * @enum {string}
+                     */
+                    exchangeSegment?: "NSE" | "BSE" | "NSEFO" | "BSEFO" | "NSECDSFO" | "BSECDSFO" | "MCXFO";
+                    /**
+                     * @description Broker scrip code (token). Required when tradingSymbol is not sent.
+                     * @example 2885
+                     */
+                    scripCode?: string;
+                    /**
+                     * @description Candle length: m = minutes, h = hours.
+                     * @example 5m
+                     * @enum {string}
+                     */
+                    interval: "1m" | "2m" | "3m" | "4m" | "5m" | "10m" | "15m" | "30m" | "45m" | "1h" | "2h" | "3h" | "4h";
+                    /** @description Accepted but not used: every series is always returned. */
+                    fields?: string[];
+                };
+            };
+        };
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "requestId": "a1b2c3",
+                     *       "data": {
+                     *         "tradingSymbol": "NSE@2885",
+                     *         "interval": "5m",
+                     *         "timestamp": [
+                     *           1790308500,
+                     *           1790308800,
+                     *           1790309100,
+                     *           1790309400,
+                     *           1790309700
+                     *         ],
+                     *         "open": [
+                     *           1408.2,
+                     *           1409.4,
+                     *           1410.1,
+                     *           1409.6,
+                     *           1411
+                     *         ],
+                     *         "high": [
+                     *           1410.3,
+                     *           1411.2,
+                     *           1411.5,
+                     *           1411,
+                     *           1412.8
+                     *         ],
+                     *         "low": [
+                     *           1407.6,
+                     *           1408.9,
+                     *           1409.2,
+                     *           1408.8,
+                     *           1410.4
+                     *         ],
+                     *         "close": [
+                     *           1409.4,
+                     *           1410.1,
+                     *           1409.6,
+                     *           1411,
+                     *           1412.3
+                     *         ],
+                     *         "volume": [
+                     *           184320,
+                     *           152110,
+                     *           139870,
+                     *           121450,
+                     *           160230
+                     *         ]
+                     *       }
+                     *     }
+                     */
+                    "application/json": {
+                        requestId: string;
+                        data: components["schemas"]["HistoricalCandles"];
+                    };
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
     "option-chain": {
         parameters: {
             query?: never;
@@ -3568,7 +3961,6 @@ export interface operations {
                      *           "exchange": "NSE",
                      *           "segment": "ES",
                      *           "scripKey": "NSE@2885",
-                     *           "logo": "https://high-space.blr1.cdn.digitaloceanspaces.com/logos/RELIANCE.png",
                      *           "symbol": "RELIANCE",
                      *           "scripName": "Reliance Industries Ltd",
                      *           "marketLot": 1,

@@ -156,15 +156,15 @@ await high.scrips.quotes({ symbols: ['RELIANCE-EQ'] }, controller.signal);
 
 ## Resources
 
-24 operations across five authenticated namespaces, plus the credential-free
+27 operations across five authenticated namespaces, plus the credential-free
 instrument list.
 
 | Namespace | Methods |
 |---|---|
 | `auth` | `generateAccessToken` |
 | `orders` | `place` · `modify` · `get` · `cancel` · `list` · `trades` · `tradesFor` · `charges` · `margin` |
-| `portfolio` | `positions` · `holdings` · `funds` · `convertPosition` · `exitAllPositions` · `exitPosition` |
-| `scrips` | `quotes` · `ohlc` · `depth` · `expiries` · `futureData` · `historical` · `optionChain` |
+| `portfolio` | `positions` · `holdings` · `funds` · `convertPosition` · `exitAllPositions` · `exitPosition` · `setStoploss` · `setTarget` |
+| `scrips` | `quotes` · `ohlc` · `depth` · `expiries` · `futureData` · `historical` · `intraday` · `optionChain` |
 | `market` | `status` |
 | `instruments` | `stream` · `list` |
 
@@ -177,6 +177,10 @@ A few shapes worth knowing, because they are not what you might guess:
 // quotes and ohlc return a MAP keyed by trading symbol, not an array
 const quotes = await high.scrips.quotes({ symbols: ['RELIANCE-EQ'] });
 quotes['RELIANCE-EQ']?.LTP;
+
+// historical and intraday name the instrument by tradingSymbol, or by
+// exchangeSegment + scripCode
+const candles = await high.scrips.intraday({ exchangeSegment: 'NSE', scripCode: '2885', interval: '5m' });
 
 // historical returns COLUMNAR arrays — index i across them is one candle
 const c = await high.scrips.historical({

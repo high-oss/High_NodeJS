@@ -71,6 +71,43 @@ describe('scrips resource', () => {
     expect(Array.isArray(candles.open)).toBe(true);
   });
 
+  it('historical accepts exchangeSegment + scripCode in place of tradingSymbol', async () => {
+    server = await startServer((_req, res) => json(res, 200, ok({
+      tradingSymbol: 'NSE@2885', interval: '1D',
+      timestamp: [1789929000], open: [1398.5], high: [1406.2], low: [1394.1], close: [1401.7], volume: [7215430],
+    })));
+    const candles = await clientFor(server).scrips.historical({
+      exchangeSegment: 'NSE', scripCode: '2885', interval: '1D', fromTime: 1789929000, toTime: 1790330400,
+    });
+    expect(candles.close).toHaveLength(1);
+    expect(server.requests[0]!.url).toBe('/v1/scrips/historical');
+    const sent = JSON.parse(server.requests[0]!.body);
+    expect(sent).toMatchObject({ exchangeSegment: 'NSE', scripCode: '2885' });
+    expect(sent).not.toHaveProperty('tradingSymbol');
+  });
+
+  it('intraday POSTs the candle request and returns columnar candles', async () => {
+    server = await startServer((_req, res) => json(res, 200, ok({
+      tradingSymbol: 'NSE@2885', interval: '5m',
+      timestamp: [1789929000, 1789929300], open: [1398.5, 1402], high: [1406.2, 1409.8],
+      low: [1394.1, 1399.3], close: [1401.7, 1407.4], volume: [120430, 98120],
+    })));
+    const candles = await clientFor(server).scrips.intraday({ tradingSymbol: 'RELIANCE-EQ', interval: '5m' });
+    expect(candles.timestamp).toHaveLength(2);
+    expect(candles.volume).toHaveLength(candles.timestamp.length);
+    expect(server.requests[0]!.method).toBe('POST');
+    expect(server.requests[0]!.url).toBe('/v1/scrips/intraday');
+    expect(JSON.parse(server.requests[0]!.body)).toEqual({ tradingSymbol: 'RELIANCE-EQ', interval: '5m' });
+  });
+
+  it('intraday accepts exchangeSegment + scripCode', async () => {
+    server = await startServer((_req, res) => json(res, 200, ok({
+      tradingSymbol: 'NSE@2885', interval: '15m', timestamp: [], open: [], high: [], low: [], close: [], volume: [],
+    })));
+    await clientFor(server).scrips.intraday({ exchangeSegment: 'NSE', scripCode: '2885', interval: '15m' });
+    expect(JSON.parse(server.requests[0]!.body)).toEqual({ exchangeSegment: 'NSE', scripCode: '2885', interval: '15m' });
+  });
+
   it('optionChain returns rows with call and put legs', async () => {
     server = await startServer((_req, res) => json(res, 200, ok({
       baseStockInfo: {

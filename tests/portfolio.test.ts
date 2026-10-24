@@ -84,6 +84,62 @@ describe('portfolio resource', () => {
     expect(JSON.parse(server.requests[0]!.body)).toMatchObject({ tradingSymbol: 'RELIANCE-EQ' });
   });
 
+  it('setStoploss PATCHes the stoploss endpoint with the identifier and trigger', async () => {
+    server = await startServer((_req, res) => json(res, 200, ok({
+      tradingSymbol: 'RELIANCE-EQ', exchangeSegment: 'NSE', scripCode: '2885',
+      leg: 'STOPLOSS', action: 'PLACED', flavor: 'REGULAR', orderId: '250512000012345',
+      quantity: 50, price: 2400, limitPrice: 2399.95, isSubmitted: true,
+    })));
+    const result = await clientFor(server).portfolio.setStoploss({
+      tradingSymbol: 'RELIANCE-EQ', flavor: 'REGULAR', productType: 'INTRADAY', triggerPrice: 2400,
+    });
+    expect(result.leg).toBe('STOPLOSS');
+    expect(server.requests[0]!.method).toBe('PATCH');
+    expect(server.requests[0]!.url).toBe('/v1/portfolio/positions/stoploss');
+    expect(JSON.parse(server.requests[0]!.body)).toMatchObject({ tradingSymbol: 'RELIANCE-EQ', triggerPrice: 2400 });
+  });
+
+  it('setStoploss accepts exchangeSegment + scripCode in place of tradingSymbol', async () => {
+    server = await startServer((_req, res) => json(res, 200, ok({
+      tradingSymbol: 'RELIANCE-EQ', exchangeSegment: 'NSE', scripCode: '2885',
+      leg: 'STOPLOSS', action: 'MODIFIED', flavor: 'REGULAR', orderId: '250512000012345',
+      quantity: 50, price: 2400, isSubmitted: true,
+    })));
+    await clientFor(server).portfolio.setStoploss({
+      exchangeSegment: 'NSE', scripCode: '2885', flavor: 'REGULAR', productType: 'INTRADAY', triggerPrice: 2400,
+    });
+    const sent = JSON.parse(server.requests[0]!.body);
+    expect(sent).toMatchObject({ exchangeSegment: 'NSE', scripCode: '2885' });
+    expect(sent).not.toHaveProperty('tradingSymbol');
+  });
+
+  it('setTarget PATCHes the target endpoint with targetPrice', async () => {
+    server = await startServer((_req, res) => json(res, 200, ok({
+      tradingSymbol: 'RELIANCE-EQ', exchangeSegment: 'NSE', scripCode: '2885',
+      leg: 'TARGET', action: 'PLACED', flavor: 'REGULAR', orderId: '250512000012346',
+      quantity: 50, price: 2600, isSubmitted: true,
+    })));
+    const result = await clientFor(server).portfolio.setTarget({
+      tradingSymbol: 'RELIANCE-EQ', flavor: 'REGULAR', productType: 'INTRADAY', targetPrice: 2600,
+    });
+    expect(result.leg).toBe('TARGET');
+    expect(server.requests[0]!.method).toBe('PATCH');
+    expect(server.requests[0]!.url).toBe('/v1/portfolio/positions/target');
+    expect(JSON.parse(server.requests[0]!.body)).toMatchObject({ targetPrice: 2600 });
+  });
+
+  it('never retries a stop-loss or target write, even on 503', async () => {
+    server = await startServer((_req, res) => json(res, 503, { code: 'SERVICE_UNAVAILABLE' }));
+    const sdk = clientFor(server);
+    await expect(sdk.portfolio.setStoploss({
+      tradingSymbol: 'RELIANCE-EQ', flavor: 'REGULAR', productType: 'INTRADAY', triggerPrice: 2400,
+    })).rejects.toThrow();
+    await expect(sdk.portfolio.setTarget({
+      tradingSymbol: 'RELIANCE-EQ', flavor: 'REGULAR', productType: 'INTRADAY', targetPrice: 2600,
+    })).rejects.toThrow();
+    expect(server.requests).toHaveLength(2);
+  });
+
   it('never retries a square-off, even on 503', async () => {
     server = await startServer((_req, res) => json(res, 503, { code: 'SERVICE_UNAVAILABLE' }));
     await expect(clientFor(server).portfolio.exitAllPositions()).rejects.toThrow();

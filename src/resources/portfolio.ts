@@ -10,6 +10,8 @@ type Json<T> = T extends { content: { 'application/json': infer B } } ? B : neve
 
 export type ConvertPositionRequest = Json<paths['/portfolio/positions/convert']['patch']['requestBody']>;
 export type ExitPositionRequest = Json<paths['/portfolio/positions/exit']['delete']['requestBody']>;
+export type SetStoplossRequest = Json<paths['/portfolio/positions/stoploss']['patch']['requestBody']>;
+export type SetTargetRequest = Json<paths['/portfolio/positions/target']['patch']['requestBody']>;
 
 export class PortfolioResource {
   constructor(private readonly config: ResolvedConfig) {}
@@ -53,6 +55,32 @@ export class PortfolioResource {
   ): Promise<Schemas['PositionExitResult']> {
     return request(this.config, {
       method: 'DELETE', path: '/portfolio/positions/exit', auth: 'bearer', body, signal,
+    });
+  }
+
+  /**
+   * Places or amends a stop-loss exit order on an open position. Needs a
+   * registered static IP. Never retried.
+   */
+  setStoploss(
+    body: SetStoplossRequest,
+    signal?: AbortSignal,
+  ): Promise<Schemas['PositionRiskOrderResult']> {
+    return request(this.config, {
+      method: 'PATCH', path: '/portfolio/positions/stoploss', auth: 'bearer', body, signal,
+    });
+  }
+
+  /**
+   * Places or amends a target exit order on an open position. Needs a
+   * registered static IP. Never retried.
+   */
+  setTarget(
+    body: SetTargetRequest,
+    signal?: AbortSignal,
+  ): Promise<Schemas['PositionRiskOrderResult']> {
+    return request(this.config, {
+      method: 'PATCH', path: '/portfolio/positions/target', auth: 'bearer', body, signal,
     });
   }
 }

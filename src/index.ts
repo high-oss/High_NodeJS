@@ -22,9 +22,11 @@ export type {
 export type {
   ModifyOrderRequest, OrderChargesRequest, OrderMarginRequest, PlaceOrderRequest,
 } from './resources/orders.js';
-export type { ConvertPositionRequest, ExitPositionRequest } from './resources/portfolio.js';
 export type {
-  ExpiryType, HistoricalRequest, OhlcRequest, OptionChainRequest, QuotesRequest,
+  ConvertPositionRequest, ExitPositionRequest, SetStoplossRequest, SetTargetRequest,
+} from './resources/portfolio.js';
+export type {
+  ExpiryType, HistoricalRequest, IntradayRequest, OhlcRequest, OptionChainRequest, QuotesRequest,
 } from './resources/scrips.js';
 
 export { HighFeed } from './feed/feed.js';
