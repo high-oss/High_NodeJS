@@ -35,9 +35,9 @@ describe('public surface', () => {
     }
   });
 
-  it('exposes all six resources on a constructed client', () => {
+  it('exposes all seven resources on a constructed client', () => {
     const client = new sdk.HighClient({ accessToken: 'tok' });
-    for (const name of ['auth', 'instruments', 'orders', 'portfolio', 'scrips', 'market'] as const) {
+    for (const name of ['auth', 'instruments', 'orders', 'portfolio', 'profile', 'scrips', 'market'] as const) {
       expect(client[name], `client.${name} is missing`).toBeDefined();
     }
   });
@@ -49,6 +49,7 @@ describe('public surface', () => {
       instruments: ['stream', 'list'],
       orders: ['place', 'modify', 'get', 'cancel', 'list', 'trades', 'tradesFor', 'charges', 'margin'],
       portfolio: ['positions', 'holdings', 'funds', 'convertPosition', 'exitAllPositions', 'exitPosition', 'setStoploss', 'setTarget'],
+      profile: ['get'],
       scrips: ['quotes', 'ohlc', 'depth', 'expiries', 'futureData', 'historical', 'intraday', 'optionChain'],
       market: ['status'],
     };
@@ -60,11 +61,11 @@ describe('public surface', () => {
         count += 1;
       }
     }
-    // The spec has 31 operations; the SDK covers 28 of them — token validation,
+    // The spec has 32 operations; the SDK covers 29 of them — token validation,
     // the consent flow (generate and consume) are deliberately excluded.
     // The instrument list operation is exposed as two methods (stream, list),
-    // so the method count (29) is one higher than the operation count (28).
-    expect(count).toBe(29);
+    // so the method count (30) is one higher than the operation count (29).
+    expect(count).toBe(30);
   });
 
   it('ships exactly one runtime dependency: ws, for the datafeed socket', async () => {

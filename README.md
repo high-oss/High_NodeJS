@@ -164,6 +164,7 @@ instrument list.
 | `auth` | `generateAccessToken` |
 | `orders` | `place` · `modify` · `get` · `cancel` · `list` · `trades` · `tradesFor` · `charges` · `margin` |
 | `portfolio` | `positions` · `holdings` · `funds` · `convertPosition` · `exitAllPositions` · `exitPosition` · `setStoploss` · `setTarget` |
+| `profile` | `get` |
 | `scrips` | `quotes` · `ohlc` · `depth` · `expiries` · `futureData` · `historical` · `intraday` · `optionChain` |
 | `market` | `status` |
 | `instruments` | `stream` · `list` |

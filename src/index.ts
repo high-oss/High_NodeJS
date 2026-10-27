@@ -14,6 +14,7 @@ export { InstrumentsResource } from './resources/instruments.js';
 export { MarketResource } from './resources/market.js';
 export { OrdersResource } from './resources/orders.js';
 export { PortfolioResource } from './resources/portfolio.js';
+export { ProfileResource } from './resources/profile.js';
 export { ScripsResource } from './resources/scrips.js';
 
 export type {

@@ -7,6 +7,7 @@ import { InstrumentsResource } from './resources/instruments.js';
 import { MarketResource } from './resources/market.js';
 import { OrdersResource } from './resources/orders.js';
 import { PortfolioResource } from './resources/portfolio.js';
+import { ProfileResource } from './resources/profile.js';
 import { ScripsResource } from './resources/scrips.js';
 
 /**
@@ -26,6 +27,7 @@ export class HighClient {
   readonly market: MarketResource;
   readonly orders: OrdersResource;
   readonly portfolio: PortfolioResource;
+  readonly profile: ProfileResource;
   readonly scrips: ScripsResource;
 
   constructor(options: HighClientOptions = {}) {
@@ -35,6 +37,7 @@ export class HighClient {
     this.market = new MarketResource(this.config);
     this.orders = new OrdersResource(this.config);
     this.portfolio = new PortfolioResource(this.config);
+    this.profile = new ProfileResource(this.config);
     this.scrips = new ScripsResource(this.config);
   }
 }

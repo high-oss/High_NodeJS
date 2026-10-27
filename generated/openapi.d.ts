@@ -392,6 +392,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/profile": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Account profile
+         * @description The account holder's identity, demat and bank details. PAN, Aadhaar and bank account numbers are masked to their last four characters.
+         */
+        get: operations["profile"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/market/status": {
         parameters: {
             query?: never;
@@ -1092,6 +1112,72 @@ export interface components {
             };
             /** @example 0 */
             unsettledFutureAmount: number;
+        };
+        /** @description The account holder's profile: identity, demat and bank details. PAN, Aadhaar and bank account numbers are masked to their last four characters. */
+        Profile: {
+            /** @example HS1234 */
+            clientId: string;
+            /** @example Asha Verma */
+            name: string;
+            /** @example asha.verma@example.com */
+            email: string;
+            /** @example 9876543210 */
+            mobile: string;
+            /**
+             * @description Masked to the last four characters.
+             * @example XXXXXX234F
+             */
+            pan: string;
+            /**
+             * @description Masked to the last four characters.
+             * @example XXXXXXXX9012
+             */
+            aadhaar: string;
+            /** @example CDSL */
+            depository: string;
+            /** @example 1208160000123456 */
+            boCode: string;
+            /** @example 12081600 */
+            dpCode: string;
+            /** @example true */
+            isPOAApproved: boolean;
+            /** @example false */
+            isNRI: boolean;
+            /** @example true */
+            isMTFEnabled: boolean;
+            /**
+             * @example [
+             *       "NSE_CASH",
+             *       "BSE_CASH",
+             *       "NSE_FNO"
+             *     ]
+             */
+            segmentsAllowed: string[];
+            address: {
+                /** @example 12, MG Road */
+                address: string;
+                /** @example Bengaluru */
+                city: string;
+                /** @example Karnataka */
+                state: string;
+                /** @example 560001 */
+                pinCode: string;
+            };
+            bankAccounts: {
+                /** @example HDFC Bank */
+                bankName: string;
+                /**
+                 * @description Masked to the last four characters.
+                 * @example XXXXXX4321
+                 */
+                accountNumber: string;
+                /** @example HDFC0000001 */
+                ifscCode: string;
+                /** @example MG Road */
+                branch: string;
+                /** @example true */
+                isPrimary: boolean;
+            }[];
         };
         PositionConvertResult: {
             /** @example RELIANCE-EQ */
@@ -3141,6 +3227,77 @@ export interface operations {
                     "application/json": {
                         requestId: string;
                         data: components["schemas"]["PositionExitResult"];
+                    };
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    profile: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "requestId": "a1b2c3",
+                     *       "data": {
+                     *         "clientId": "HS1234",
+                     *         "name": "Asha Verma",
+                     *         "email": "asha.verma@example.com",
+                     *         "mobile": "9876543210",
+                     *         "pan": "XXXXXX234F",
+                     *         "aadhaar": "XXXXXXXX9012",
+                     *         "depository": "CDSL",
+                     *         "boCode": "1208160000123456",
+                     *         "dpCode": "12081600",
+                     *         "isPOAApproved": true,
+                     *         "isNRI": false,
+                     *         "isMTFEnabled": true,
+                     *         "segmentsAllowed": [
+                     *           "NSE_CASH",
+                     *           "BSE_CASH",
+                     *           "NSE_FNO"
+                     *         ],
+                     *         "address": {
+                     *           "address": "12, MG Road",
+                     *           "city": "Bengaluru",
+                     *           "state": "Karnataka",
+                     *           "pinCode": "560001"
+                     *         },
+                     *         "bankAccounts": [
+                     *           {
+                     *             "bankName": "HDFC Bank",
+                     *             "accountNumber": "XXXXXX4321",
+                     *             "ifscCode": "HDFC0000001",
+                     *             "branch": "MG Road",
+                     *             "isPrimary": true
+                     *           }
+                     *         ]
+                     *       }
+                     *     }
+                     */
+                    "application/json": {
+                        requestId: string;
+                        data: components["schemas"]["Profile"];
                     };
                 };
             };
