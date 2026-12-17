@@ -29,8 +29,16 @@ describe('the committed index map', () => {
     }
   });
 
-  it('names every candidate for the ambiguous key used elsewhere in the suite', () => {
-    expect(AMBIGUOUS_INDEX_KEYS['NSE@26002']).toEqual(['Nifty FMCG', 'Nifty50 PR 2x Lev']);
+  it('resolves the keys the scrip master lists twice to the names the HIGH app subscribes', () => {
+    const app = {
+      'NSE@26002': 'Nifty FMCG', 'NSE@26020': 'Nifty PSU Bank', 'NSE@26034': 'Nifty Metal',
+      'NSE@26040': 'Nifty Commodities', 'NSE@26044': 'NIFTY MIDCAP 100', 'NSE@26046': 'NIFTY SMLCAP 100',
+      'NSE@26144': 'Nifty Housing',
+    };
+    for (const [key, name] of Object.entries(app)) {
+      expect(INDEX_FEED_MAP[key], key).toEqual({ feedSegment: 'nse_cm', feedSymbol: name });
+    }
+    expect(AMBIGUOUS_INDEX_KEYS).toEqual({});
   });
 
   it('known examples resolve as the plan documents', () => {

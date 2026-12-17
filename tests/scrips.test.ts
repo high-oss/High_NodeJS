@@ -123,6 +123,54 @@ describe('scrips resource', () => {
     expect(chain.optionChain[0]?.strikePrice).toBe(1400);
   });
 
+  it('optionChain sends includeGreeks and rate, and returns the analytics', async () => {
+    server = await startServer((_req, res) => json(res, 200, ok({
+      baseStockInfo: { tradingSymbol: 'RELIANCE-EQ' },
+      optionChain: [{ strikePrice: 1410, call: { analytics: { iv: 13.82, delta: 0.5122 } }, put: {} }],
+      marketLot: 500, maxOrderLots: 36,
+      summary: { totalCallOi: 100, totalPutOi: 54, pcrOi: 0.54 },
+      pricing: {
+        model: 'black-scholes', priceBasis: 'ltp', spot: 1412.3, expiry: '2026-09-29',
+        timeToExpiryYears: 0.012, rate: 0.07, dividendYield: 0,
+      },
+    })));
+    const chain = await clientFor(server).scrips.optionChain({
+      tradingSymbol: 'RELIANCE-EQ', includeGreeks: true, rate: 0.07,
+    });
+    expect(JSON.parse(server.requests[0]!.body)).toEqual({
+      tradingSymbol: 'RELIANCE-EQ', includeGreeks: true, rate: 0.07,
+    });
+    expect(chain.optionChain[0]?.call.analytics?.iv).toBe(13.82);
+    expect(chain.summary?.pcrOi).toBe(0.54);
+    expect(chain.pricing?.rate).toBe(0.07);
+  });
+
+  it('technicals POSTs the request and returns results, failed scrips included', async () => {
+    server = await startServer((_req, res) => json(res, 200, ok({
+      timeframe: 'D',
+      results: [
+        {
+          tradingSymbol: 'RELIANCE-EQ', exchange: 'NSE', segment: 'ES', asOf: 1790274600, candles: 150, close: 1412.3,
+          data: { RSI_14: 58.2143, MACD: { macd: 6.4125, signal: 4.9875, hist: 1.425 } },
+        },
+        { tradingSymbol: 'NOPE-EQ', error: { code: 'SCRIP_NOT_FOUND', message: 'No stock found for NOPE-EQ.' } },
+      ],
+    })));
+    const body = {
+      scrips: [{ tradingSymbol: 'RELIANCE-EQ' }, { tradingSymbol: 'NOPE-EQ' }],
+      timeframe: 'D' as const,
+      indicators: ['RSI_14' as const, 'MACD' as const],
+    };
+    const technicals = await clientFor(server).scrips.technicals(body);
+    expect(server.requests[0]!.method).toBe('POST');
+    expect(server.requests[0]!.url).toBe('/v1/scrips/technicals');
+    expect(JSON.parse(server.requests[0]!.body)).toEqual(body);
+    const [found, missing] = technicals.results;
+    expect(found?.data?.['RSI_14']).toBe(58.2143);
+    expect(found?.data?.['MACD']).toMatchObject({ hist: 1.425 });
+    expect(missing?.error?.code).toBe('SCRIP_NOT_FOUND');
+  });
+
   it('retries a quotes failure? No — quotes is a POST', async () => {
     server = await startServer((_req, res) => json(res, 503, { code: 'SERVICE_UNAVAILABLE' }));
     await expect(clientFor(server).scrips.quotes({ symbols: ['RELIANCE-EQ'] })).rejects.toThrow();

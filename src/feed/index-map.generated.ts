@@ -13,7 +13,7 @@ export interface IndexFeedEntry {
 }
 
 /**
- * 81 HIGH index scrip keys the datafeed subscribes to by name
+ * 88 HIGH index scrip keys the datafeed subscribes to by name
  * rather than by token, keyed by the caller's own scrip key. See
  * docs/superpowers/plans/2026-09-29-datafeed-socket.md, Phase 1, for how this
  * table was built and which index rows were deliberately left out.
@@ -59,6 +59,7 @@ export const INDEX_FEED_MAP: Readonly<Record<string, IndexFeedEntry>> = {
   "NSE@25998": { feedSegment: "nse_cm", feedSymbol: "Nifty 500" },
   "NSE@26000": { feedSegment: "nse_cm", feedSymbol: "Nifty 50" },
   "NSE@26001": { feedSegment: "nse_cm", feedSymbol: "Nifty GrowSect 15" },
+  "NSE@26002": { feedSegment: "nse_cm", feedSymbol: "Nifty FMCG" },
   "NSE@26008": { feedSegment: "nse_cm", feedSymbol: "Nifty IT" },
   "NSE@26009": { feedSegment: "nse_cm", feedSymbol: "Nifty Bank" },
   "NSE@26012": { feedSegment: "nse_cm", feedSymbol: "Nifty 100" },
@@ -67,18 +68,23 @@ export const INDEX_FEED_MAP: Readonly<Record<string, IndexFeedEntry>> = {
   "NSE@26017": { feedSegment: "nse_cm", feedSymbol: "India VIX" },
   "NSE@26018": { feedSegment: "nse_cm", feedSymbol: "Nifty Pharma" },
   "NSE@26019": { feedSegment: "nse_cm", feedSymbol: "Nifty Infra" },
+  "NSE@26020": { feedSegment: "nse_cm", feedSymbol: "Nifty PSU Bank" },
   "NSE@26021": { feedSegment: "nse_cm", feedSymbol: "Nifty Realty" },
   "NSE@26022": { feedSegment: "nse_cm", feedSymbol: "Nifty MNC" },
   "NSE@26024": { feedSegment: "nse_cm", feedSymbol: "Nifty PSE" },
   "NSE@26026": { feedSegment: "nse_cm", feedSymbol: "Nifty Serv Sector" },
   "NSE@26033": { feedSegment: "nse_cm", feedSymbol: "Nifty Auto" },
+  "NSE@26034": { feedSegment: "nse_cm", feedSymbol: "Nifty Metal" },
   "NSE@26035": { feedSegment: "nse_cm", feedSymbol: "Nifty Consumption" },
   "NSE@26036": { feedSegment: "nse_cm", feedSymbol: "Nifty 200" },
   "NSE@26037": { feedSegment: "nse_cm", feedSymbol: "Nifty Fin Service" },
   "NSE@26038": { feedSegment: "nse_cm", feedSymbol: "Nifty50 Div Point" },
+  "NSE@26040": { feedSegment: "nse_cm", feedSymbol: "Nifty Commodities" },
   "NSE@26041": { feedSegment: "nse_cm", feedSymbol: "Nifty CPSE" },
   "NSE@26042": { feedSegment: "nse_cm", feedSymbol: "Nifty50 PR 1x Inv" },
   "NSE@26043": { feedSegment: "nse_cm", feedSymbol: "Nifty50 TR 2x Lev" },
+  "NSE@26044": { feedSegment: "nse_cm", feedSymbol: "NIFTY MIDCAP 100" },
+  "NSE@26046": { feedSegment: "nse_cm", feedSymbol: "NIFTY SMLCAP 100" },
   "NSE@26048": { feedSegment: "nse_cm", feedSymbol: "NIFTY100 Qualty30" },
   "NSE@26049": { feedSegment: "nse_cm", feedSymbol: "Nifty GS 8 13Yr" },
   "NSE@26050": { feedSegment: "nse_cm", feedSymbol: "Nifty GS 10Yr" },
@@ -100,6 +106,7 @@ export const INDEX_FEED_MAP: Readonly<Record<string, IndexFeedEntry>> = {
   "NSE@26092": { feedSegment: "nse_cm", feedSymbol: "NIFTY SMLCAP 250" },
   "NSE@26093": { feedSegment: "nse_cm", feedSymbol: "NIFTY MIDSML 400" },
   "NSE@26094": { feedSegment: "nse_cm", feedSymbol: "NIFTY200 QUALTY30" },
+  "NSE@26144": { feedSegment: "nse_cm", feedSymbol: "Nifty Housing" },
 };
 
 /**
@@ -110,10 +117,5 @@ export const INDEX_FEED_MAP: Readonly<Record<string, IndexFeedEntry>> = {
  * silently streaming the wrong index under the caller's key.
  */
 export const AMBIGUOUS_INDEX_KEYS: Readonly<Record<string, readonly string[]>> = {
-  "NSE@26002": ["Nifty FMCG", "Nifty50 PR 2x Lev"],
-  "NSE@26020": ["Nifty Energy", "Nifty PSU Bank"],
-  "NSE@26034": ["Nifty Div Opps 50", "Nifty Metal"],
-  "NSE@26040": ["Nifty Commodities", "Nifty100 Liq 15"],
-  "NSE@26044": ["NIFTY MIDCAP 100", "Nifty50 TR 1x Inv"],
-  "NSE@26046": ["NIFTY SMLCAP 100", "Nifty Mid Liq 15"],
+
 };

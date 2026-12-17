@@ -6,7 +6,7 @@
  *   HIGH_ACCESS_TOKEN=... node examples/datafeed.mjs
  *
  * Production only — there is no sandbox datafeed, so this always talks to
- * openapi-feed.high.live regardless of HIGH_ENVIRONMENT.
+ * open-feed.high.live regardless of HIGH_ENVIRONMENT.
  */
 import { HighFeed, HighFeedAuthError } from '../dist/index.js';
 

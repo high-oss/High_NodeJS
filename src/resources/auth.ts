@@ -12,9 +12,8 @@ type Schemas = components['schemas'];
  *
  * The redirect consent flow (`/auth/generate-consent`, `/auth/login`,
  * `/auth/consume-consent`) is deliberately not wrapped: it is built around a
- * browser page only a human can complete. Token introspection
- * (`/auth/validate-token`) is not wrapped either — a caller learns a token is
- * invalid from the next call's 401. See the README.
+ * browser page only a human can complete. A caller learns a token is invalid
+ * from the next call's 401. See the README.
  */
 export class AuthResource {
   constructor(private readonly config: ResolvedConfig) {}

@@ -1,0 +1,10 @@
+JSlib-v2 (v7.10.2)
+
+Product: JS-SDK
+Version: v7.10.2
+
+Added:
+	- HSM system messages (market status, exchange messages, client messages) pushed through the new callback onHsMessage(type, msg, code).
+	- Request system messages on demand: HSWebSocket.getMarketStatus() and getExchangeMessages() return true when the request was sent; the answer comes on onHsResponse(answer), a request that was not sent or was refused comes on onHsError(err). Needs HSM 1.26.1 or later.
+Changes:
+	- Fixed interval feeds (oh| bars, os| sparkline) losing topic details (e/tk/ts, wrong tid) for the 128th and later subscriptions.

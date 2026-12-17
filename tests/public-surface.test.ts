@@ -23,14 +23,14 @@ describe('public surface', () => {
   it('resolves the production datafeed host without ever dialling it', () => {
     // This is a unit assertion on the resolved config, not a connection —
     // HighFeed tests exclusively against a local WebSocket server (tests/feed/).
-    expect(sdk.ENVIRONMENTS.production.ws).toBe('wss://openapi-feed.high.live');
-    expect(sdk.resolveConfig({}, {}).wsBaseUrl).toBe('wss://openapi-feed.high.live');
+    expect(sdk.ENVIRONMENTS.production.ws).toBe('wss://open-feed.high.live');
+    expect(sdk.resolveConfig({}, {}).wsBaseUrl).toBe('wss://open-feed.high.live');
   });
 
-  it('wraps neither the browser login page, the consent flow, nor introspection', () => {
+  it('wraps neither the browser login page nor the consent flow', () => {
     const client = new sdk.HighClient({ accessToken: 'tok' });
     const auth = client.auth as unknown as Record<string, unknown>;
-    for (const name of ['login', 'loginUrl', 'renderLogin', 'generateConsent', 'consumeConsent', 'validateToken']) {
+    for (const name of ['login', 'loginUrl', 'renderLogin', 'generateConsent', 'consumeConsent']) {
       expect(auth[name], `auth.${name} must not exist`).toBeUndefined();
     }
   });
@@ -50,7 +50,7 @@ describe('public surface', () => {
       orders: ['place', 'modify', 'get', 'cancel', 'list', 'trades', 'tradesFor', 'charges', 'margin'],
       portfolio: ['positions', 'holdings', 'funds', 'convertPosition', 'exitAllPositions', 'exitPosition', 'setStoploss', 'setTarget'],
       profile: ['get'],
-      scrips: ['quotes', 'ohlc', 'depth', 'expiries', 'futureData', 'historical', 'intraday', 'optionChain'],
+      scrips: ['quotes', 'ohlc', 'depth', 'expiries', 'futureData', 'historical', 'intraday', 'optionChain', 'technicals'],
       market: ['status'],
     };
     let count = 0;
@@ -61,11 +61,11 @@ describe('public surface', () => {
         count += 1;
       }
     }
-    // The spec has 32 operations; the SDK covers 29 of them — token validation,
-    // the consent flow (generate and consume) are deliberately excluded.
-    // The instrument list operation is exposed as two methods (stream, list),
-    // so the method count (30) is one higher than the operation count (29).
-    expect(count).toBe(30);
+    // The spec has 32 operations; the SDK covers 30 of them — the consent flow
+    // (generate and consume) is deliberately excluded. The instrument list
+    // operation is exposed as two methods (stream, list), so the method count
+    // (31) is one higher than the operation count (30).
+    expect(count).toBe(31);
   });
 
   it('ships exactly one runtime dependency: ws, for the datafeed socket', async () => {

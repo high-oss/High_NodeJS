@@ -21,6 +21,8 @@
   },
   "files": [
     "dist",
+    "vendor",
+    "THIRD-PARTY-NOTICES.md",
     "README.md",
     "LICENSE",
     "CHANGELOG.md"

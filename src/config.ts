@@ -14,7 +14,7 @@ import { createLogger, LOG_LEVELS, type LogLevel, type Logger, type LogSink } fr
  * left empty rather than pointing anywhere real.
  */
 export const ENVIRONMENTS = {
-  production: { api: 'https://openapi.high.live', ws: 'wss://openapi-feed.high.live' },
+  production: { api: 'https://openapi.high.live', ws: 'wss://open-feed.high.live' },
   sandbox: { api: 'https://sandbox.high.live', ws: '' },
 } as const;
 

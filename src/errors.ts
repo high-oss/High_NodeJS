@@ -1,6 +1,8 @@
 // Copyright (c) 2026 Truestock
 // SPDX-License-Identifier: MIT
 
+import type { components } from '../generated/openapi.js';
+
 /**
  * The documented error catalogue, from the spec's `Error.code['x-error-codes']`.
  *
@@ -10,6 +12,10 @@
  * perfectly real. Compare against these constants; expect others.
  */
 export const ERROR_CODES = [
+  'BRACKET_LEG_NOT_FOUND',
+  'DATA_PLAN_REQUIRED',
+  'FNO_LOCKED',
+  'INSTRUMENTS_UNAVAILABLE',
   'INVALID_API_KEY',
   'INVALID_CONSENT',
   'INVALID_DATE',
@@ -25,6 +31,10 @@ export const ERROR_CODES = [
   'OWNER_MISMATCH',
   'POSITION_CONVERT_FAILED',
   'POSITION_NOT_EXITABLE',
+  'POSITION_NOT_FOUND',
+  'POSITION_RISK_ORDER_AMBIGUOUS',
+  'POSITION_RISK_ORDER_FAILED',
+  'POSITION_RISK_ORDER_UNSUPPORTED',
   'POSITION_SQUARE_OFF_FAILED',
   'QUANTITY_NOT_IN_LOTS',
   'REDIRECT_URL_NOT_CONFIGURED',
@@ -37,6 +47,7 @@ export const ERROR_CODES = [
   'STATIC_IP_MISSING',
   'TOTP_NOT_ENABLED',
   'UNHANDLED_ERROR',
+  'USER_NOT_FOUND',
   'VALIDATION_ERROR',
   'WRONG_TOKEN_AUDIENCE',
 ] as const;
@@ -44,11 +55,14 @@ export const ERROR_CODES = [
 /** A documented code, with any other string still permitted. */
 export type ErrorCode = (typeof ERROR_CODES)[number] | (string & {});
 
+type ErrorData = NonNullable<components['schemas']['Error']['data']>;
+
 export interface HighApiErrorInit {
   status: number;
   code?: ErrorCode;
   requestId?: string;
   messages?: string[];
+  data?: ErrorData;
   body?: unknown;
 }
 
@@ -60,6 +74,11 @@ export class HighApiError extends Error {
   readonly requestId?: string;
   /** Every message the API returned; validation errors return several. */
   readonly messages?: string[];
+  /**
+   * Set on `ORDER_REJECTED` when the broker registered the order before
+   * rejecting it: `data.orderId` is that order's number.
+   */
+  readonly data?: ErrorData;
   /** The parsed body, when there was one. */
   readonly body?: unknown;
 
@@ -70,6 +89,7 @@ export class HighApiError extends Error {
     this.code = init.code;
     this.requestId = init.requestId;
     this.messages = init.messages;
+    this.data = init.data;
     this.body = init.body;
   }
 }
@@ -102,6 +122,7 @@ export function errorFromResponse(
 ): HighApiError {
   const record = asRecord(body);
   const messages = messagesOf(record?.message);
+  const orderId = asString(asRecord(record?.data)?.orderId);
   const snippet = fallbackText?.trim().slice(0, 200);
 
   const message =
@@ -113,6 +134,7 @@ export function errorFromResponse(
     code: asString(record?.code),
     requestId: asString(record?.requestId),
     messages,
+    data: orderId === undefined ? undefined : { orderId },
     body: body ?? fallbackText,
   });
 }

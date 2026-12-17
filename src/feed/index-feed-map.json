@@ -1,6 +1,6 @@
 {
-  "note": "Generated. Do not hand-edit. Built by joining scrip-master-equity.csv index rows to the feed vendor index lists on a normalised name.",
-  "ambiguousNote": "scripKeys under ambiguous resolve to more than one index in the scrip master (one token, two indices). They are deliberately EXCLUDED from indices: subscribing to one must fail with a clear error rather than silently streaming whichever index won a tie-break.",
+  "note": "Generated. Do not hand-edit. Built by joining scrip-master-equity.csv index rows to the feed vendor index lists on a normalised name. Where the scrip master left a key ambiguous or unmatched, the HIGH app's index_feed_mapping.json decides.",
+  "ambiguousNote": "scripKeys that resolve to more than one index are listed here and rejected on subscribe. None at present.",
   "indices": [
     {
       "scripKey": "BSE@19000",
@@ -243,6 +243,12 @@
       "name": "NIFTY GROWSECT 15"
     },
     {
+      "scripKey": "NSE@26002",
+      "feedSegment": "nse_cm",
+      "feedSymbol": "Nifty FMCG",
+      "name": "Nifty FMCG"
+    },
+    {
       "scripKey": "NSE@26008",
       "feedSegment": "nse_cm",
       "feedSymbol": "Nifty IT",
@@ -291,6 +297,12 @@
       "name": "NIFTY INFRA"
     },
     {
+      "scripKey": "NSE@26020",
+      "feedSegment": "nse_cm",
+      "feedSymbol": "Nifty PSU Bank",
+      "name": "Nifty PSU Bank"
+    },
+    {
       "scripKey": "NSE@26021",
       "feedSegment": "nse_cm",
       "feedSymbol": "Nifty Realty",
@@ -321,6 +333,12 @@
       "name": "NIFTY AUTO"
     },
     {
+      "scripKey": "NSE@26034",
+      "feedSegment": "nse_cm",
+      "feedSymbol": "Nifty Metal",
+      "name": "Nifty Metal"
+    },
+    {
       "scripKey": "NSE@26035",
       "feedSegment": "nse_cm",
       "feedSymbol": "Nifty Consumption",
@@ -345,6 +363,12 @@
       "name": "NIFTY50 DIV POINT"
     },
     {
+      "scripKey": "NSE@26040",
+      "feedSegment": "nse_cm",
+      "feedSymbol": "Nifty Commodities",
+      "name": "Nifty Commodities"
+    },
+    {
       "scripKey": "NSE@26041",
       "feedSegment": "nse_cm",
       "feedSymbol": "Nifty CPSE",
@@ -361,6 +385,18 @@
       "feedSegment": "nse_cm",
       "feedSymbol": "Nifty50 TR 2x Lev",
       "name": "NIFTY50 TR 2X LEV"
+    },
+    {
+      "scripKey": "NSE@26044",
+      "feedSegment": "nse_cm",
+      "feedSymbol": "NIFTY MIDCAP 100",
+      "name": "NIFTY MIDCAP 100"
+    },
+    {
+      "scripKey": "NSE@26046",
+      "feedSegment": "nse_cm",
+      "feedSymbol": "NIFTY SMLCAP 100",
+      "name": "NIFTY SMLCAP 100"
     },
     {
       "scripKey": "NSE@26048",
@@ -487,50 +523,13 @@
       "feedSegment": "nse_cm",
       "feedSymbol": "NIFTY200 QUALTY30",
       "name": "NIFTY200 QUALTY30"
+    },
+    {
+      "scripKey": "NSE@26144",
+      "feedSegment": "nse_cm",
+      "feedSymbol": "Nifty Housing",
+      "name": "Nifty Housing"
     }
   ],
-  "ambiguous": [
-    {
-      "scripKey": "NSE@26002",
-      "candidates": [
-        "Nifty FMCG",
-        "Nifty50 PR 2x Lev"
-      ]
-    },
-    {
-      "scripKey": "NSE@26020",
-      "candidates": [
-        "Nifty Energy",
-        "Nifty PSU Bank"
-      ]
-    },
-    {
-      "scripKey": "NSE@26034",
-      "candidates": [
-        "Nifty Div Opps 50",
-        "Nifty Metal"
-      ]
-    },
-    {
-      "scripKey": "NSE@26040",
-      "candidates": [
-        "Nifty Commodities",
-        "Nifty100 Liq 15"
-      ]
-    },
-    {
-      "scripKey": "NSE@26044",
-      "candidates": [
-        "NIFTY MIDCAP 100",
-        "Nifty50 TR 1x Inv"
-      ]
-    },
-    {
-      "scripKey": "NSE@26046",
-      "candidates": [
-        "NIFTY SMLCAP 100",
-        "Nifty Mid Liq 15"
-      ]
-    }
-  ]
+  "ambiguous": []
 }

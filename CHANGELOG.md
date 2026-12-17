@@ -8,9 +8,64 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- `scrips.technicals`, covering `POST /scrips/technicals`: indicator values for
+  up to 5 NSE/BSE equity or index instruments, with the exported
+  `TechnicalsRequest` type and `examples/technicals.mjs`.
+- `scrips.optionChain` accepts `includeGreeks` and `rate`, and returns
+  `summary`, `pricing` and per-leg `analytics`.
+- Response fields: `dataPlan` on the access token, `normalMarginUtilised` and
+  `mtfMarginUtilised` on funds, `funding` on order charges, `ocassion` on market
+  status and `volume` on a touchline.
+- `HighApiError.data`, carrying `orderId` for an order that was registered and
+  then rejected.
+- `scrips.historical` and `scrips.intraday` accept the `NSECDS` and `MCX`
+  exchange segments.
+- More codes in `ERROR_CODES`, matching the spec's catalogue.
 - `profile.get`, covering `GET /profile`: the account holder's identity, demat
   and bank details as a `Profile`. PAN, Aadhaar and bank account numbers come
   back masked to their last four characters.
+- Datafeed argument models `FeedExchange`, `FeedMode`, `ScripKey`,
+  `FeedRequest` and `FeedKeys`, and the `FeedChannel` constants. Every
+  subscribe, unsubscribe and snapshot method accepts them as well as strings.
+- `lite` and `full` modes for quote and index subscriptions.
+- `Quote` gains `bestBidPrice`, `bestBidQuantity`, `bestAskPrice`,
+  `bestAskQuantity`, `previousOpenInterest`, `openInterestChange` and
+  `openInterestChangePercent`; `IndexTick` gains `yearHigh` and `yearLow`; all
+  tick models gain `feederTime`, `ddsTime` and `receivedAt`, and `Depth` also
+  `tradingSymbol`, `multiplier` and `precision`.
+- `systemMessage` and `clientMessage` events.
+- `THIRD-PARTY-NOTICES.md`.
+
+### Changed
+
+- `HighFeed` now runs on the vendored HyperSync datafeed SDK (v7.10.2) and its
+  binary protocol.
+- The default datafeed URL is `wss://open-feed.high.live`.
+- A quote update that changes only the best bid or ask now raises a `quote`
+  event as well as a `depth` event.
+- Quotes are subscribed in `full` mode and indices in `lite` mode unless told
+  otherwise, so index ticks may carry fewer fields than before.
+- `NSE@26002`, `26020`, `26034`, `26040`, `26044` and `26046` are no longer
+  rejected as ambiguous, and `NSE@26144` (Nifty Housing) is added.
+- A connection holds at most 2000 distinct scrip keys. Larger calls are still
+  split into requests of at most 100.
+- The reconnect delay starts over only after a connection has lasted 30 seconds,
+  so one the server accepts and then drops is not retried every half second.
+- The server allows 5 connections per API key (documented, not enforced).
+- A rejected token is reported as `stCode` 11001, `failed`.
+- The async iterator keeps at most 10,000 unread ticks, dropping the oldest.
+- Five-level `depth` events report `changedFields` as `bids` and `asks` instead
+  of feed field codes.
+- Dropping `full` mode for a quote still held in `lite` removes the full-mode
+  fields from its later ticks.
+- A subscribe or unsubscribe the server does not acknowledge now reconnects the
+  feed, so a late acknowledgement cannot answer a later request.
+- After a token is rejected during a reconnection, `connect()` throws.
+- MCX quantities are in units (lots × lot size) on orders, trades and positions,
+  like every other exchange. If you passed lots, multiply by the lot size.
+- The types are regenerated from the updated spec. `POST /orders` is documented
+  as answering 201, and `GET /auth/validate-token` is no longer in the spec (the
+  SDK never wrapped it).
 
 ## [0.1.0] — 2026-10-24
 

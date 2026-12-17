@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import { describe, expect, it } from 'vitest';
+import { readFileSync } from 'node:fs';
 import { ERROR_CODES, errorFromResponse, HighApiError } from '../src/errors.js';
 
 describe('HighApiError', () => {
@@ -61,7 +62,25 @@ describe('errorFromResponse', () => {
   });
 });
 
+describe('rejected orders', () => {
+  it('exposes the order number of an order the broker registered and rejected', () => {
+    const error = errorFromResponse(400, {
+      requestId: 'r', code: 'ORDER_REJECTED', message: 'Rejected', data: { orderId: '2609250000123456' },
+    });
+    expect(error.data?.orderId).toBe('2609250000123456');
+  });
+
+  it('leaves data unset when the response has none', () => {
+    expect(errorFromResponse(400, { code: 'VALIDATION_ERROR', message: 'bad' }).data).toBeUndefined();
+  });
+});
+
 describe('ERROR_CODES', () => {
+  it('matches the catalogue in the generated spec', () => {
+    const spec = JSON.parse(readFileSync(new URL('../generated/openapi.json', import.meta.url), 'utf8'));
+    expect([...ERROR_CODES]).toEqual(spec.components.schemas.Error.properties.code['x-error-codes']);
+  });
+
   it('carries the documented catalogue for callers to compare against', () => {
     expect(ERROR_CODES).toContain('ORDER_REJECTED');
     expect(ERROR_CODES).toContain('VALIDATION_ERROR');

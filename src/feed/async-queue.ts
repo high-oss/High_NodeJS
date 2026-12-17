@@ -6,11 +6,16 @@
  * item (or immediate completion once {@link AsyncQueue.end} has been called
  * and the backlog is drained). Backs `HighFeed`'s async-iterable delivery
  * alongside its event emitter — every tick goes through both.
+ *
+ * The backlog is bounded, so a caller who never reads the iterator does not
+ * grow memory: beyond `maxItems` the oldest unread item is dropped.
  */
 export class AsyncQueue<T> implements AsyncIterable<T> {
   private readonly items: T[] = [];
   private readonly waiters: ((result: IteratorResult<T>) => void)[] = [];
   private ended = false;
+
+  constructor(private readonly maxItems = Number.POSITIVE_INFINITY) {}
 
   push(item: T): void {
     if (this.ended) return;
@@ -19,6 +24,7 @@ export class AsyncQueue<T> implements AsyncIterable<T> {
       waiter({ value: item, done: false });
     } else {
       this.items.push(item);
+      if (this.items.length > this.maxItems) this.items.shift();
     }
   }
 

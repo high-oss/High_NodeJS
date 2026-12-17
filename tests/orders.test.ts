@@ -27,6 +27,15 @@ describe('orders resource', () => {
     expect(JSON.parse(server.requests[0]!.body)).toMatchObject({ tradingSymbol: 'RELIANCE-EQ' });
   });
 
+  it('place accepts the 201 the API answers with', async () => {
+    server = await startServer((_req, res) => json(res, 201, ok({ orderId: '2', error: '' })));
+    const result = await clientFor(server).orders.place({
+      tradeSide: 'B', tradingSymbol: 'RELIANCE-EQ', productType: 'DELIVERY',
+      flavor: 'REGULAR', orderType: 'MARKET', validity: 'DAY', quantity: 1, price: 0, isAMO: false,
+    });
+    expect(result.orderId).toBe('2');
+  });
+
   it('modify PATCHes /orders', async () => {
     server = await startServer((_req, res) => json(res, 200, ok({ orderId: '1', error: '' })));
     await clientFor(server).orders.modify({

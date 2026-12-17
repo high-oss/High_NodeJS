@@ -1,89 +1,174 @@
 // Copyright (c) 2026 Truestock
 // SPDX-License-Identifier: MIT
 
-import { HighFeedError } from './errors.js';
-
 /** Which stream a caller subscribes to. */
 export type FeedKind = 'quote' | 'depth' | 'index';
 
+/** Times and scaling every kind of tick can carry. */
+interface TickStamps {
+  /** The feed server's own time for the data (wire `ftm0`), IST. */
+  readonly feederTime?: Date;
+  /** The distribution server's time (wire `dtm1`), IST. */
+  readonly ddsTime?: Date;
+  /** When the datafeed library decoded this update, on this machine's clock. */
+  readonly receivedAt?: Date;
+  /** Contract multiplier. Prices are already scaled by it. */
+  readonly multiplier?: number;
+  /** Decimal places of the prices. */
+  readonly precision?: number;
+}
+
 /**
- * A live quote — the market-watch fields, keyed by the caller's own scrip
- * key. Prices arrive as decimal strings and stay strings: the wire's `ltp`
- * `1905.65` is never parsed to a binary float, which would silently lose or
- * distort precision for money.
+ * A live quote, keyed by the caller's own scrip key. Prices are decimal
+ * strings and stay strings, never parsed to a binary float. A field the feed
+ * has not sent is absent. In `lite` mode only `lastTradedPrice`,
+ * `previousClose`, `change`, `changePercent`, `tradingSymbol` and the scaling
+ * fields arrive.
  */
-export interface Quote {
+export interface Quote extends TickStamps {
+  /** The `<Exchange>@<Token>` key you subscribed with. */
   readonly scripKey: string;
+  /** Exchange trading symbol. */
   readonly tradingSymbol?: string;
+  /** Last traded price. */
   readonly lastTradedPrice?: string;
+  /** Quantity of the last trade. */
   readonly lastTradedQuantity?: number;
-  /** IST wall-clock, from the wire's `dd/MM/yyyy HH:mm:ss`. */
+  /** Time of the last trade, IST. */
   readonly lastTradedTime?: Date;
+  /** Quantity traded today. */
   readonly volume?: number;
+  /** Value traded today. */
   readonly turnover?: string;
+  /** Volume-weighted average price today. */
   readonly averageTradePrice?: string;
+  /** Today's open. */
   readonly open?: string;
+  /** Today's high. */
   readonly high?: string;
+  /** Today's low. */
   readonly low?: string;
   /** The prior session's close, not today's. */
   readonly previousClose?: string;
+  /** 52-week (yearly) high. */
   readonly yearHigh?: string;
+  /** 52-week (yearly) low. */
   readonly yearLow?: string;
-  /** Absolute change. Note this is the wire's `cng`, not `nc` — see {@link Quote.changePercent}. */
+  /** Absolute change from `previousClose` (wire `cng`). */
   readonly change?: string;
-  /** Percentage change. This is the wire's `nc` — the vendor's own sample README has these two swapped; the arithmetic settles it. */
+  /** Percentage change (wire `nc`). */
   readonly changePercent?: string;
+  /** Highest bid price in the book. */
+  readonly bestBidPrice?: string;
+  /** Quantity at the best bid. */
+  readonly bestBidQuantity?: number;
+  /** Lowest ask price in the book. */
+  readonly bestAskPrice?: string;
+  /** Quantity at the best ask. */
+  readonly bestAskQuantity?: number;
+  /** Total quantity on the bid side. */
   readonly totalBuyQuantity?: number;
+  /** Total quantity on the ask side. */
   readonly totalSellQuantity?: number;
+  /** Open interest (derivatives). */
   readonly openInterest?: number;
+  /** Previous session's open interest. */
+  readonly previousOpenInterest?: number;
+  /** `openInterest` minus `previousOpenInterest`. */
+  readonly openInterestChange?: number;
+  /** `openInterestChange` as a percentage of `previousOpenInterest`. */
+  readonly openInterestChangePercent?: string;
+  /** Lower circuit limit. */
   readonly lowerCircuitLimit?: string;
+  /** Upper circuit limit. */
   readonly upperCircuitLimit?: string;
-  /** IST wall-clock, from the wire's `dd-MMM-yyyy HH:mm:ss`. */
+  /** Exchange's time for this data, IST. */
   readonly feedTime?: Date;
-  readonly multiplier?: number;
-  readonly precision?: number;
-  /** Wire fields this SDK does not yet name, preserved exactly as received rather than dropped. */
+  /** Wire fields this SDK does not name, preserved as received rather than dropped. */
   readonly extra?: Readonly<Record<string, string>>;
 }
 
+/** One level of the book. */
 export interface DepthLevel {
+  /** Price at this level. */
   readonly price?: string;
+  /** Quantity at this level. */
   readonly quantity?: number;
-  /** Present for a `depth`-sourced level; absent for the one level split out of a quote tick. */
+  /** Number of orders. Present for a `depth`-sourced level; absent for the one split out of a quote tick. */
   readonly orders?: number;
 }
 
 /**
- * One side's book, or the single top-of-book level split out of a FULL quote
- * tick. `levels` and `source` say which: a one-level book from `quote` must
- * never be mistaken for a five-level one from `depth`, which is why both are
- * carried on the model rather than left for the caller to infer from array
- * length.
+ * The book: five levels a side from a depth subscription, or the single
+ * top-of-book level split out of a `full` quote tick. `levels` and `source`
+ * say which.
  */
-export interface Depth {
+export interface Depth extends TickStamps {
+  /** The `<Exchange>@<Token>` key you subscribed with. */
   readonly scripKey: string;
-  /** `1` for the top-of-book split out of a quote tick; `5` for a dedicated depth subscription. */
+  /** Exchange trading symbol. */
+  readonly tradingSymbol?: string;
+  /** `1` for the top-of-book split out of a quote tick; `5` for a depth subscription. */
   readonly levels: 1 | 5;
+  /** Which subscription this came from. */
   readonly source: 'quote' | 'depth';
+  /** Buy side, best first. */
   readonly bids: readonly DepthLevel[];
+  /** Sell side, best first. */
   readonly asks: readonly DepthLevel[];
 }
 
-export interface IndexTick {
+/** An index value. `lite` and `full` mode carry the same fields. */
+export interface IndexTick extends TickStamps {
+  /** The `<Exchange>@<Token>` key you subscribed with. */
   readonly scripKey: string;
+  /** The index's name on the feed. */
   readonly indexName?: string;
+  /** Current index value. */
   readonly indexValue?: string;
+  /** The prior session's close. */
   readonly previousClose?: string;
+  /** Today's open. */
   readonly open?: string;
+  /** Today's high. */
   readonly high?: string;
+  /** Today's low. */
   readonly low?: string;
+  /** 52-week (yearly) high. */
+  readonly yearHigh?: string;
+  /** 52-week (yearly) low. */
+  readonly yearLow?: string;
+  /** Absolute change from `previousClose`. */
   readonly change?: string;
+  /** Percentage change. */
   readonly changePercent?: string;
-  /** IST wall-clock, from the wire's `dd-MMM-yyyy HH:mm:ss`. */
+  /** Exchange's time for this value, IST. */
   readonly feedTime?: Date;
-  readonly multiplier?: number;
-  readonly precision?: number;
+  /** Wire fields this SDK does not name, preserved as received. */
   readonly extra?: Readonly<Record<string, string>>;
+}
+
+/**
+ * An exchange-wide message the feed pushes, such as a market status change or
+ * an exchange notice. Not tied to a subscription.
+ */
+export interface SystemMessage {
+  /** The feed's message type number (21 market status, 22 exchange message). */
+  readonly code: number;
+  /** The server's name for that type; the number as text when it sends none. */
+  readonly name: string;
+  /** The message body: parsed JSON, or the text as received. Its fields are not published. */
+  readonly message: unknown;
+}
+
+/** A message the server addresses to this client, optionally about one instrument. */
+export interface ClientMessage {
+  /** Message text. */
+  readonly message: string;
+  /** Server's message number, when it sends one. */
+  readonly number?: number;
+  /** The instrument concerned, as `<Exchange>@<Token>`, when the message names one. */
+  readonly scripKey?: string;
 }
 
 export interface QuoteTickEvent {
@@ -111,11 +196,8 @@ export interface IndexTickEvent {
 export type FeedTickEvent = QuoteTickEvent | DepthTickEvent | IndexTickEvent;
 
 // ---------------------------------------------------------------------------
-// Parsing. Every wire value arrives as a string (or is absent); each parser
-// trims leading/trailing space first — the index sample's own
-// `"openingprice":" 9408.60"` shows the vendor does not always trim on its
-// side — and returns `undefined` for a blank or missing value rather than
-// `''` or `NaN`.
+// Parsing. The library delivers values as strings; each parser returns
+// `undefined` for a blank, missing or unreadable one.
 // ---------------------------------------------------------------------------
 
 function trimmedString(raw: unknown): string | undefined {
@@ -124,9 +206,10 @@ function trimmedString(raw: unknown): string | undefined {
   return trimmed === '' ? undefined : trimmed;
 }
 
-/** Prices and other decimal wire values: kept as a trimmed string, never parsed to a binary float. */
+/** Prices and other decimals: kept as a trimmed string, never parsed to a binary float. */
 function decimalString(raw: unknown): string | undefined {
-  return trimmedString(raw);
+  const text = trimmedString(raw);
+  return text === 'NaN' || text === 'Infinity' || text === '-Infinity' ? undefined : text;
 }
 
 function integer(raw: unknown): number | undefined {
@@ -138,114 +221,111 @@ function integer(raw: unknown): number | undefined {
 
 const IST_OFFSET_MINUTES = 5 * 60 + 30;
 
-function istToUtc(
-  year: number,
-  month: number,
-  day: number,
-  hour: number,
-  minute: number,
-  second: number,
-): Date {
-  // The wire carries IST wall-clock with no offset of its own; subtracting
-  // the fixed +05:30 offset from a UTC construction yields the correct
-  // instant rather than mistaking the wall-clock for UTC.
-  return new Date(Date.UTC(year, month - 1, day, hour, minute, second) - IST_OFFSET_MINUTES * 60_000);
-}
-
-const SLASH_DATETIME = /^(\d{2})\/(\d{2})\/(\d{4}) (\d{2}):(\d{2}):(\d{2})$/;
-
-/** `dd/MM/yyyy HH:mm:ss`, IST — the wire's `ltt`. */
-function slashDateTime(raw: unknown): Date | undefined {
-  const text = trimmedString(raw);
-  if (text === undefined) return undefined;
-  const match = SLASH_DATETIME.exec(text);
-  if (!match) throw new HighFeedError(`Unrecognised "dd/MM/yyyy HH:mm:ss" timestamp: "${text}"`);
-  const [, dd, mm, yyyy, hh, mi, ss] = match;
-  return istToUtc(Number(yyyy), Number(mm), Number(dd), Number(hh), Number(mi), Number(ss));
-}
-
 const MONTHS: Readonly<Record<string, number>> = {
   Jan: 1, Feb: 2, Mar: 3, Apr: 4, May: 5, Jun: 6,
   Jul: 7, Aug: 8, Sep: 9, Oct: 10, Nov: 11, Dec: 12,
 };
 
-const DASH_DATETIME = /^(\d{2})-([A-Za-z]{3})-(\d{4}) (\d{2}):(\d{2}):(\d{2})$/;
+/** `dd/MM/yyyy HH:mm:ss` or `dd-MMM-yyyy HH:mm:ss`. */
+const DATETIME = /^(\d{2})[/-](\d{2}|[A-Za-z]{3})[/-](\d{4}) (\d{2}):(\d{2}):(\d{2})$/;
 
-/** `dd-MMM-yyyy HH:mm:ss`, IST — the wire's `fdtm` and the index's `tvalue`. */
-function dashDateTime(raw: unknown): Date | undefined {
-  const text = trimmedString(raw);
-  if (text === undefined) return undefined;
-  const match = DASH_DATETIME.exec(text);
-  if (!match) throw new HighFeedError(`Unrecognised "dd-MMM-yyyy HH:mm:ss" timestamp: "${text}"`);
-  const [, dd, mon, yyyy, hh, mi, ss] = match;
-  const month = MONTHS[mon!];
-  if (month === undefined) throw new HighFeedError(`Unrecognised month "${mon}" in timestamp "${text}"`);
-  return istToUtc(Number(yyyy), month, Number(dd), Number(hh), Number(mi), Number(ss));
+/** A wall-clock time in IST. A zero timestamp (a 1970 date) counts as absent. */
+function istDateTime(raw: unknown): Date | undefined {
+  const match = DATETIME.exec(trimmedString(raw) ?? '');
+  if (!match) return undefined;
+  const [, dd, mm, yyyy, hh, mi, ss] = match;
+  const month = MONTHS[mm!] ?? Number(mm);
+  if (!month || Number(yyyy) < 1980) return undefined;
+  const wallClock = Date.UTC(Number(yyyy), month - 1, Number(dd), Number(hh), Number(mi), Number(ss));
+  return new Date(wallClock - IST_OFFSET_MINUTES * 60_000);
+}
+
+function epochMillis(raw: unknown): Date | undefined {
+  return typeof raw === 'number' && raw > 0 ? new Date(raw) : undefined;
 }
 
 // ---------------------------------------------------------------------------
-// Field maps. Normative names from the datafeed-socket plan's field table —
-// adapted only for casing. `e`, `tk`, `name` and `type` are routing/internal
-// and never appear here (except `tk`/`ts`, which the index frame maps to the
-// public `indexName`).
+// Field maps, from the datafeed library's own field tables. `e`, `tk`, `name`
+// and `type` are routing and never surfaced.
 // ---------------------------------------------------------------------------
 
-type FieldParser = (raw: unknown) => unknown;
 interface FieldSpec {
   readonly publicName: string;
-  readonly parse: FieldParser;
+  readonly parse: (raw: unknown) => unknown;
 }
 
-/** Keys present on every tick element that are routing/internal, never surfaced or preserved as `extra`. */
+type FieldMap = Readonly<Record<string, FieldSpec>>;
+
+const field = (publicName: string, parse: FieldSpec['parse']): FieldSpec => ({ publicName, parse });
+
+/** Keys present on every tick that only route it. */
 const INTERNAL_KEYS = new Set(['e', 'tk', 'name', 'type']);
 
-const QUOTE_FIELD_MAP: Readonly<Record<string, FieldSpec>> = {
-  ts: { publicName: 'tradingSymbol', parse: trimmedString },
-  ltp: { publicName: 'lastTradedPrice', parse: decimalString },
-  ltq: { publicName: 'lastTradedQuantity', parse: integer },
-  ltt: { publicName: 'lastTradedTime', parse: slashDateTime },
-  v: { publicName: 'volume', parse: integer },
-  to: { publicName: 'turnover', parse: decimalString },
-  ap: { publicName: 'averageTradePrice', parse: decimalString },
-  op: { publicName: 'open', parse: decimalString },
-  h: { publicName: 'high', parse: decimalString },
-  lo: { publicName: 'low', parse: decimalString },
-  c: { publicName: 'previousClose', parse: decimalString },
-  yh: { publicName: 'yearHigh', parse: decimalString },
-  yl: { publicName: 'yearLow', parse: decimalString },
-  cng: { publicName: 'change', parse: decimalString },
-  nc: { publicName: 'changePercent', parse: decimalString },
-  tbq: { publicName: 'totalBuyQuantity', parse: integer },
-  tsq: { publicName: 'totalSellQuantity', parse: integer },
-  oi: { publicName: 'openInterest', parse: integer },
-  lcl: { publicName: 'lowerCircuitLimit', parse: decimalString },
-  ucl: { publicName: 'upperCircuitLimit', parse: decimalString },
-  fdtm: { publicName: 'feedTime', parse: dashDateTime },
-  mul: { publicName: 'multiplier', parse: integer },
-  prec: { publicName: 'precision', parse: integer },
+const STAMP_FIELDS: FieldMap = {
+  ftm0: field('feederTime', istDateTime),
+  dtm1: field('ddsTime', istDateTime),
+  rt: field('receivedAt', epochMillis),
+  mul: field('multiplier', integer),
+  prec: field('precision', integer),
 };
 
-/** Top-of-book, split out of a FULL-mode quote tick into its own `depth` event. */
-const TOP_OF_BOOK_FIELD_MAP: Readonly<Record<string, FieldSpec>> = {
-  bp: { publicName: 'bestBidPrice', parse: decimalString },
-  bq: { publicName: 'bestBidQuantity', parse: integer },
-  sp: { publicName: 'bestAskPrice', parse: decimalString },
-  bs: { publicName: 'bestAskQuantity', parse: integer },
+const QUOTE_FIELD_MAP: FieldMap = {
+  ...STAMP_FIELDS,
+  ts: field('tradingSymbol', trimmedString),
+  ltp: field('lastTradedPrice', decimalString),
+  ltq: field('lastTradedQuantity', integer),
+  ltt: field('lastTradedTime', istDateTime),
+  v: field('volume', integer),
+  to: field('turnover', decimalString),
+  ap: field('averageTradePrice', decimalString),
+  op: field('open', decimalString),
+  h: field('high', decimalString),
+  lo: field('low', decimalString),
+  c: field('previousClose', decimalString),
+  yh: field('yearHigh', decimalString),
+  yl: field('yearLow', decimalString),
+  cng: field('change', decimalString),
+  nc: field('changePercent', decimalString),
+  bp: field('bestBidPrice', decimalString),
+  bq: field('bestBidQuantity', integer),
+  sp: field('bestAskPrice', decimalString),
+  bs: field('bestAskQuantity', integer),
+  tbq: field('totalBuyQuantity', integer),
+  tsq: field('totalSellQuantity', integer),
+  oi: field('openInterest', integer),
+  poi: field('previousOpenInterest', integer),
+  oicng: field('openInterestChange', integer),
+  oinc: field('openInterestChangePercent', decimalString),
+  lcl: field('lowerCircuitLimit', decimalString),
+  ucl: field('upperCircuitLimit', decimalString),
+  fdtm: field('feedTime', istDateTime),
 };
 
-const INDEX_FIELD_MAP: Readonly<Record<string, FieldSpec>> = {
-  tk: { publicName: 'indexName', parse: trimmedString },
-  ts: { publicName: 'indexName', parse: trimmedString },
-  iv: { publicName: 'indexValue', parse: decimalString },
-  ic: { publicName: 'previousClose', parse: decimalString },
-  openingprice: { publicName: 'open', parse: decimalString },
-  highprice: { publicName: 'high', parse: decimalString },
-  lowprice: { publicName: 'low', parse: decimalString },
-  cng: { publicName: 'change', parse: decimalString },
-  nc: { publicName: 'changePercent', parse: decimalString },
-  tvalue: { publicName: 'feedTime', parse: dashDateTime },
-  mul: { publicName: 'multiplier', parse: integer },
-  prec: { publicName: 'precision', parse: integer },
+/** What a `lite` quote tick carries; the rest is dropped when a key leaves `full`. */
+const LITE_QUOTE_KEYS = ['ts', 'ltp', 'c', 'cng', 'nc', 'mul', 'prec', 'rt'];
+
+/** The fields a quote tick splits into a one-level `depth` event. */
+const TOP_OF_BOOK_KEYS = ['bp', 'bq', 'sp', 'bs'];
+
+// The index's open, high and low are camel-cased in the library's default
+// table and lower-cased in the feed's samples.
+const INDEX_FIELD_MAP: FieldMap = {
+  ...STAMP_FIELDS,
+  ts: field('indexName', trimmedString),
+  iv: field('indexValue', decimalString),
+  ic: field('previousClose', decimalString),
+  openingPrice: field('open', decimalString),
+  openingprice: field('open', decimalString),
+  highPrice: field('high', decimalString),
+  highprice: field('high', decimalString),
+  lowPrice: field('low', decimalString),
+  lowprice: field('low', decimalString),
+  yh: field('yearHigh', decimalString),
+  yl: field('yearLow', decimalString),
+  cng: field('change', decimalString),
+  nc: field('changePercent', decimalString),
+  tvalue: field('feedTime', istDateTime),
+  fdtm: field('feedTime', istDateTime),
 };
 
 /** Depth-array keys for one side, in level order 1..5, with their two numbering bases reconciled. */
@@ -262,8 +342,11 @@ function levelKeys(priceBase: string, qtyBase: string, ordersBase: string): read
 const BID_LEVEL_KEYS = levelKeys('bp', 'bq', 'bno');
 const ASK_LEVEL_KEYS = levelKeys('sp', 'bs', 'sno');
 
-/** Every wire key a `dp` tick can carry — used to tell a depth field from an unrecognised one. */
-const DEPTH_KEYS = new Set([...BID_LEVEL_KEYS, ...ASK_LEVEL_KEYS].flat());
+/** The `Depth` property each wire key of the book belongs to. */
+const DEPTH_SIDES: ReadonlyMap<string, 'bids' | 'asks'> = new Map([
+  ...BID_LEVEL_KEYS.flat().map((key) => [key, 'bids'] as const),
+  ...ASK_LEVEL_KEYS.flat().map((key) => [key, 'asks'] as const),
+]);
 
 // ---------------------------------------------------------------------------
 // Merge + build. `HighFeed` keeps one merged raw dict per scripKey per frame
@@ -272,7 +355,7 @@ const DEPTH_KEYS = new Set([...BID_LEVEL_KEYS, ...ASK_LEVEL_KEYS].flat());
 
 export type RawTick = Readonly<Record<string, unknown>>;
 
-/** Merges a delta tick over the previous merged state, dropping the routing keys — deltas only ever add or replace, never remove. */
+/** Merges a delta tick over the previous merged state — deltas only ever add or replace. */
 export function mergeRaw(previous: RawTick | undefined, tick: RawTick): RawTick {
   const merged: Record<string, unknown> = { ...previous };
   for (const [key, value] of Object.entries(tick)) {
@@ -282,17 +365,36 @@ export function mergeRaw(previous: RawTick | undefined, tick: RawTick): RawTick 
   return merged;
 }
 
-/** The wire keys this particular tick actually carried — the true "changed" set, since only changed fields arrive. */
-export function changedWireKeys(tick: RawTick): string[] {
-  return Object.keys(tick).filter((key) => !INTERNAL_KEYS.has(key));
+/** Drops the fields only a `full` quote subscription supplies. An index has none: its lite equals full. */
+export function toLiteQuote(merged: RawTick): RawTick {
+  return Object.fromEntries(LITE_QUOTE_KEYS.filter((key) => key in merged).map((key) => [key, merged[key]]));
 }
 
-function buildExtra(merged: RawTick, known: ReadonlySet<string>): Record<string, string> | undefined {
+/**
+ * The wire keys this tick changed. The library repeats the trading symbol on
+ * every tick and stamps its receive time, so those count only when they differ.
+ */
+export function changedWireKeys(tick: RawTick, previous?: RawTick): string[] {
+  return Object.keys(tick).filter(
+    (key) => !INTERNAL_KEYS.has(key) && key !== 'rt' && !(key === 'ts' && previous?.['ts'] === tick['ts']),
+  );
+}
+
+function readFields(merged: RawTick, fields: FieldMap): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const [key, spec] of Object.entries(fields)) {
+    const value = spec.parse(merged[key]);
+    if (value !== undefined) out[spec.publicName] = value;
+  }
+  return out;
+}
+
+function buildExtra(merged: RawTick, known: FieldMap): Record<string, string> | undefined {
   const extra: Record<string, string> = {};
   let any = false;
   for (const [key, value] of Object.entries(merged)) {
-    if (known.has(key)) continue;
-    const text = trimmedString(value) ?? (value === undefined ? undefined : String(value));
+    if (key in known) continue;
+    const text = trimmedString(value) ?? (typeof value === 'number' ? String(value) : undefined);
     if (text === undefined) continue;
     extra[key] = text;
     any = true;
@@ -300,70 +402,64 @@ function buildExtra(merged: RawTick, known: ReadonlySet<string>): Record<string,
   return any ? extra : undefined;
 }
 
-/**
- * Builds the quote half of a `sf` tick, and the set of changed quote fields
- * (excluding top-of-book ones — those belong to {@link buildTopOfBookDepth}).
- * Returns `undefined` when this particular delta touched no quote field, so
- * the caller knows not to emit a `quote` event for it.
- */
+function publicNames(changedKeys: readonly string[], fields: FieldMap): Set<string> {
+  return new Set(changedKeys.map((key) => fields[key]?.publicName ?? key));
+}
+
+function buildTick<T>(scripKey: string, merged: RawTick, fields: FieldMap): T {
+  const model: Record<string, unknown> = { scripKey, ...readFields(merged, fields) };
+  const extra = buildExtra(merged, fields);
+  if (extra) model['extra'] = extra;
+  return model as T;
+}
+
+/** The quote half of an `sf` tick; `undefined` when the delta changed nothing. */
 export function buildQuote(
   scripKey: string,
   merged: RawTick,
   changedKeys: readonly string[],
 ): { quote: Quote; changedFields: Set<string> } | undefined {
-  const changedFields = new Set<string>();
-  for (const key of changedKeys) {
-    if (key in TOP_OF_BOOK_FIELD_MAP) continue;
-    const spec = QUOTE_FIELD_MAP[key];
-    changedFields.add(spec ? spec.publicName : key);
-  }
-  if (changedFields.size === 0) return undefined;
+  if (changedKeys.length === 0) return undefined;
+  return {
+    quote: buildTick<Quote>(scripKey, merged, QUOTE_FIELD_MAP),
+    changedFields: publicNames(changedKeys, QUOTE_FIELD_MAP),
+  };
+}
 
-  const quote: Record<string, unknown> = { scripKey };
-  for (const [key, spec] of Object.entries(QUOTE_FIELD_MAP)) {
-    const value = spec.parse(merged[key]);
-    if (value !== undefined) quote[spec.publicName] = value;
-  }
-  const known = new Set([...Object.keys(QUOTE_FIELD_MAP), ...Object.keys(TOP_OF_BOOK_FIELD_MAP)]);
-  const extra = buildExtra(merged, known);
-  if (extra) quote['extra'] = extra;
-
-  return { quote: quote as unknown as Quote, changedFields };
+/** The trading symbol and stamps a `depth` model carries beside the book. */
+function depthHeader(merged: RawTick): Record<string, unknown> {
+  return readFields(merged, { ...STAMP_FIELDS, ts: field('tradingSymbol', trimmedString) });
 }
 
 /**
- * Builds the one-level book split out of a `sf` tick's top-of-book fields.
- * Returns `undefined` when this delta touched none of `bp`/`bq`/`sp`/`bs` —
- * the FULL/two-events split only fires a `depth` event when it has to.
+ * The one-level book split out of an `sf` tick. `undefined` when the delta
+ * changed none of `bp`/`bq`/`sp`/`bs`.
  */
 export function buildTopOfBookDepth(
   scripKey: string,
   merged: RawTick,
   changedKeys: readonly string[],
 ): { depth: Depth; changedFields: Set<string> } | undefined {
-  const changedFields = new Set<string>();
-  for (const key of changedKeys) {
-    const spec = TOP_OF_BOOK_FIELD_MAP[key];
-    if (spec) changedFields.add(spec.publicName);
-  }
-  if (changedFields.size === 0) return undefined;
+  const touched = changedKeys.filter((key) => TOP_OF_BOOK_KEYS.includes(key));
+  if (touched.length === 0) return undefined;
 
-  const bid: DepthLevel = { price: decimalString(merged['bp']), quantity: integer(merged['bq']) };
-  const ask: DepthLevel = { price: decimalString(merged['sp']), quantity: integer(merged['bs']) };
+  const bid = readFields(merged, { bp: field('price', decimalString), bq: field('quantity', integer) });
+  const ask = readFields(merged, { sp: field('price', decimalString), bs: field('quantity', integer) });
 
   return {
-    depth: { scripKey, levels: 1, source: 'quote', bids: [bid], asks: [ask] },
-    changedFields,
+    depth: {
+      ...depthHeader(merged),
+      scripKey,
+      levels: 1,
+      source: 'quote',
+      bids: [bid as DepthLevel],
+      asks: [ask as DepthLevel],
+    },
+    changedFields: publicNames(touched, QUOTE_FIELD_MAP),
   };
 }
 
-/**
- * Builds the five-level book from a `dp` tick. Levels are numbered 1..5;
- * price/quantity keys are unnumbered at level 1 and `1`..`4` after, while
- * order-count keys are numbered `1`..`5` throughout — level *n* therefore
- * pairs `bp{n-1}` (or the bare `bp` at n=1) with `bno{n}`, not the same
- * suffix on both, which is the off-by-one the plan calls out explicitly.
- */
+/** The five-level book from a `dp` tick. */
 export function buildDepth(
   scripKey: string,
   merged: RawTick,
@@ -371,18 +467,22 @@ export function buildDepth(
 ): { depth: Depth; changedFields: Set<string> } {
   const changedFields = new Set<string>();
   for (const key of changedKeys) {
-    if (DEPTH_KEYS.has(key)) changedFields.add(key);
+    const side = DEPTH_SIDES.get(key);
+    if (side) changedFields.add(side);
   }
 
   const buildSide = (keys: readonly [string, string, string][]): DepthLevel[] =>
-    keys.map(([priceKey, qtyKey, ordersKey]) => ({
-      price: decimalString(merged[priceKey]),
-      quantity: integer(merged[qtyKey]),
-      orders: integer(merged[ordersKey]),
-    }));
+    keys.map(([priceKey, qtyKey, ordersKey]) =>
+      readFields(merged, {
+        [priceKey]: field('price', decimalString),
+        [qtyKey]: field('quantity', integer),
+        [ordersKey]: field('orders', integer),
+      }) as DepthLevel,
+    );
 
   return {
     depth: {
+      ...depthHeader(merged),
       scripKey,
       levels: 5,
       source: 'depth',
@@ -398,19 +498,8 @@ export function buildIndexTick(
   merged: RawTick,
   changedKeys: readonly string[],
 ): { indexTick: IndexTick; changedFields: Set<string> } {
-  const changedFields = new Set<string>();
-  for (const key of changedKeys) {
-    const spec = INDEX_FIELD_MAP[key];
-    changedFields.add(spec ? spec.publicName : key);
-  }
-
-  const indexTick: Record<string, unknown> = { scripKey };
-  for (const [key, spec] of Object.entries(INDEX_FIELD_MAP)) {
-    const value = spec.parse(merged[key]);
-    if (value !== undefined) indexTick[spec.publicName] = value;
-  }
-  const extra = buildExtra(merged, new Set(Object.keys(INDEX_FIELD_MAP)));
-  if (extra) indexTick['extra'] = extra;
-
-  return { indexTick: indexTick as unknown as IndexTick, changedFields };
+  return {
+    indexTick: buildTick<IndexTick>(scripKey, merged, INDEX_FIELD_MAP),
+    changedFields: publicNames(changedKeys, INDEX_FIELD_MAP),
+  };
 }

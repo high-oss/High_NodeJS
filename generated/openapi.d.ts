@@ -4,26 +4,6 @@
  */
 
 export interface paths {
-    "/auth/validate-token": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Validate an access token
-         * @description Returns true when the bearer token is a valid, unexpired access token backed by an active API key, and false (still HTTP 200) otherwise.
-         */
-        get: operations["validate-token"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/auth/generate-access-token": {
         parameters: {
             query?: never;
@@ -592,6 +572,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/scrips/technicals": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Technical indicators
+         * @description Indicator values for up to 5 NSE/BSE equity or index instruments at one timeframe, computed from closed candles only.
+         */
+        post: operations["technicals"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/instruments": {
         parameters: {
             query?: never;
@@ -623,6 +623,14 @@ export interface components {
             /** @description Machine-readable error code. The catalogue in x-error-codes is the documented set; the gateway may emit others, so SDKs generate constants from it rather than a closed enum. */
             code?: string;
             message?: string | string[];
+            /** @description Present only on ORDER_REJECTED when the broker registered the order before rejecting it. */
+            data?: {
+                /**
+                 * @description Order number of the rejected order.
+                 * @example 2609250000123456
+                 */
+                orderId?: string;
+            };
         };
         /** @description Every successful response is wrapped in this shape. OpenAPI has no generics, so operations inline it with a concrete `data` and this entry serves as documentation only. */
         Envelope: {
@@ -690,6 +698,11 @@ export interface components {
              * @example 1.72
              */
             oiChangePer?: number;
+            /**
+             * @description Traded volume. Derivatives only, and currently usually absent.
+             * @example 875350
+             */
+            volume?: number;
             ohlcv?: components["schemas"]["Ohlcv"];
         };
         /** @description Reference data for one tradable instrument. Equity-only fields (isin, sector, industry) and derivative-only fields (underlyingSymbol, expiry, strikePrice) are both optional. */
@@ -769,6 +782,7 @@ export interface components {
              * @example 2026-09-28T06:30:56.123Z
              */
             expiresAt: string;
+            dataPlan?: components["schemas"]["DataPlan"];
         };
         /** @description A pending redirect-login consent. */
         Consent: {
@@ -817,11 +831,20 @@ export interface components {
             /** @enum {string} */
             productType: "INTRADAY" | "DELIVERY" | "MTF";
             isAMO: boolean;
-            /** @example 10 */
+            /**
+             * @description In units (lots × lot size for derivatives, MCX included).
+             * @example 10
+             */
             quantity: number;
-            /** @example 10 */
+            /**
+             * @description In units (lots × lot size for derivatives, MCX included).
+             * @example 10
+             */
             tradedQty: number;
-            /** @example 0 */
+            /**
+             * @description In units (lots × lot size for derivatives, MCX included).
+             * @example 0
+             */
             disclosedQuantity: number;
             /** @example 1410 */
             price: number;
@@ -872,7 +895,10 @@ export interface components {
             orderId: string;
             /** @enum {string} */
             tradeSide: "B" | "S";
-            /** @example NSE */
+            /**
+             * @description Exchange segment of the trade. MCX derivatives are MCXFO.
+             * @example NSE
+             */
             exchangeSegment: string;
             /**
              * @description Broker token as a string.
@@ -881,7 +907,10 @@ export interface components {
             scripCode: string;
             /** @example RELIANCE */
             symbol: string;
-            /** @example 6 */
+            /**
+             * @description In units (lots × lot size for derivatives, MCX included).
+             * @example 6
+             */
             quantity: number;
             /** @example 1409.5 */
             avgTradedPrice: number;
@@ -920,9 +949,12 @@ export interface components {
             /** @example  */
             error: string;
         };
-        /** @description Estimated statutory and broker charges for one order. */
+        /** @description Estimated statutory and broker charges for one order. `funding` is present only for MTF on an MTF-eligible equity. */
         OrderCharges: {
-            /** @example 10 */
+            /**
+             * @description In lots for instruments with a lot size above 1, otherwise in units.
+             * @example 10
+             */
             quantity: number;
             /** @example 1410 */
             price: number;
@@ -939,7 +971,10 @@ export interface components {
                 stt: number;
                 /** @example 0.141 */
                 clearingCharges: number;
-                /** @example 0 */
+                /**
+                 * @description Depository charges in ₹. Currently always 0 in this estimate.
+                 * @example 0
+                 */
                 dpCharges: number;
                 /** @example 2.115 */
                 stampDuty: number;
@@ -956,6 +991,7 @@ export interface components {
                 /** @example 1415.823 */
                 breakevenPrice: number;
             };
+            funding?: components["schemas"]["FundingEstimate"];
         };
         /** @description Margin required for a basket of orders, with the SPAN summary across them. */
         OrderMargin: {
@@ -1019,11 +1055,20 @@ export interface components {
             dayPLPercent: number;
         };
         Position: {
-            /** @example 10 */
+            /**
+             * @description Bought minus sold: positive is long, negative is short, 0 is closed. In units (lots × lot size for derivatives, MCX included).
+             * @example 10
+             */
             netQty: number;
-            /** @example 20 */
+            /**
+             * @description In units (lots × lot size for derivatives, MCX included).
+             * @example 20
+             */
             buyQty: number;
-            /** @example 10 */
+            /**
+             * @description In units (lots × lot size for derivatives, MCX included).
+             * @example 10
+             */
             sellQty: number;
             /** @example false */
             isMTF: boolean;
@@ -1031,7 +1076,10 @@ export interface components {
             buyAvgPrice: number;
             /** @example 1410 */
             sellAvgPrice: number;
-            /** @example NSE */
+            /**
+             * @description Exchange segment of the position. MCX derivatives are MCXFO.
+             * @example NSE
+             */
             exchangeSegment: string;
             /** @example 2885 */
             scripCode: string;
@@ -1086,8 +1134,21 @@ export interface components {
             ledgerBalance: number;
             /** @example 155000.5 */
             todaysBalance: number;
-            /** @example 30000 */
+            /**
+             * @description The broker's margin-utilised figure, with its sign.
+             * @example 30000
+             */
             marginUtilized: number;
+            /**
+             * @description Margin utilised on normal (non-MTF) positions, as a positive amount.
+             * @example 30000
+             */
+            normalMarginUtilised: number;
+            /**
+             * @description Margin utilised on MTF positions, as a positive amount.
+             * @example 0
+             */
+            mtfMarginUtilised: number;
             /** @example 50000 */
             marginAgainstAssets: number;
             /** @example 10000 */
@@ -1204,7 +1265,10 @@ export interface components {
             exchangeSegment: string;
             /** @example 2885 */
             scripCode: string;
-            /** @example 50 */
+            /**
+             * @description In units (lots × lot size for derivatives, MCX included).
+             * @example 50
+             */
             quantity: number;
             /** @enum {string} */
             flavor: "REGULAR" | "BO" | "CO" | "GTT";
@@ -1234,6 +1298,11 @@ export interface components {
              * @example 2026-09-25
              */
             date: string;
+            /**
+             * @description Name of the holiday, or Weekend. Spelt "ocassion" in the response. Absent on a trading day.
+             * @example Weekend
+             */
+            ocassion?: string;
             /** @description Keyed by exchange code (NSE, BSE, NSEFO, BSEFO, NSECDS, MCX). */
             exchangeStatus: {
                 [key: string]: {
@@ -1316,7 +1385,7 @@ export interface components {
             /** @description Open interest per candle. Derivatives only. */
             oi?: number[];
         };
-        /** @description One side (call or put) of an option-chain row. A strike with no contract on this side is an empty object, and touchline is absent when the quote feed has no entry for the strike. */
+        /** @description One side (call or put) of an option-chain row. A strike with no contract on this side is an empty object, and touchline is absent when the quote feed has no entry for the strike. `analytics` is present only with includeGreeks, when the leg has a price and the underlying has a quote. */
         OptionLeg: {
             /** @example RELIANCE-29SEP26-1400-CE */
             tradingSymbol?: string;
@@ -1325,6 +1394,7 @@ export interface components {
             /** @example 88412 */
             token?: number;
             touchline?: components["schemas"]["Touchline"];
+            analytics?: components["schemas"]["OptionLegAnalytics"];
         };
         OptionChainRow: {
             /** @example 1400 */
@@ -1337,6 +1407,7 @@ export interface components {
             call: components["schemas"]["OptionLeg"];
             put: components["schemas"]["OptionLeg"];
         };
+        /** @description `summary` and `pricing` are present only with includeGreeks, when the underlying has a quote. */
         OptionChain: {
             baseStockInfo: components["schemas"]["ScripInfo"];
             optionChain: components["schemas"]["OptionChainRow"][];
@@ -1347,6 +1418,8 @@ export interface components {
              * @example 36
              */
             maxOrderLots: number;
+            summary?: components["schemas"]["OptionChainSummary"];
+            pricing?: components["schemas"]["OptionChainPricing"];
         };
         /** @description One downloadable instrument list. `bytes` and `checksum` describe exactly what the URL served when the list was built, so a caller can verify a download and skip one it already holds. */
         InstrumentFile: {
@@ -1443,7 +1516,10 @@ export interface components {
              * @example 250512000012345
              */
             orderId: string;
-            /** @example 60 */
+            /**
+             * @description In units (lots × lot size for derivatives, MCX included).
+             * @example 60
+             */
             quantity: number;
             /**
              * @description Trigger price for a stop-loss, limit price for a target.
@@ -1458,6 +1534,258 @@ export interface components {
             /** @example true */
             isSubmitted: boolean;
         };
+        /** @description The Data API subscription as it was when the token was issued. Informational only: every Data API call checks the subscription at that moment. */
+        DataPlan: {
+            /**
+             * @description True when there was an active Data API subscription.
+             * @example true
+             */
+            active: boolean;
+            /**
+             * @description Absent when active is false.
+             * @example DATA_MONTHLY
+             * @enum {string}
+             */
+            planCode?: "DATA_MONTHLY" | "DATA_ANNUAL";
+            /**
+             * Format: date-time
+             * @description End of the current subscription period. Absent when active is false.
+             * @example 2026-10-15T18:29:59.999Z
+             */
+            expiresAt?: string;
+            /**
+             * @description True when the subscription will not renew. False when there is none.
+             * @example false
+             */
+            cancelAtPeriodEnd: boolean;
+        };
+        /** @description How an MTF order is split between your margin and broker funding. */
+        FundingEstimate: {
+            /**
+             * @description Same unit as OrderCharges.quantity.
+             * @example 10
+             */
+            quantity: number;
+            /**
+             * @description Amount in ₹ you fund. 0 for a sell.
+             * @example 3525
+             */
+            clientFundedAmount: number;
+            /**
+             * @description Amount in ₹ the broker funds. 0 for a sell.
+             * @example 10575
+             */
+            brokerFundedAmount: number;
+            /**
+             * @description Your share of tradedValue, in percent. 0 for a sell.
+             * @example 25
+             */
+            clientFundedPercentage: number;
+            /**
+             * @description The broker's share of tradedValue, in percent. 0 for a sell.
+             * @example 75
+             */
+            brokerFundedPercentage: number;
+            /**
+             * @description Interest rate on the broker-funded amount, a fixed 0.0049 per day.
+             * @example 0.0049
+             */
+            interestRate: number;
+            /**
+             * @description Flat pledge charge in ₹.
+             * @example 10
+             */
+            pledgeCharges: number;
+            /**
+             * @description Flat unpledge charge in ₹.
+             * @example 10
+             */
+            unpledgeCharges: number;
+            /**
+             * @description Longest MTF holding period, in days.
+             * @example 90
+             */
+            holdingDuration: number;
+        };
+        /** @description Black-Scholes IV and Greeks for one option leg. A value that cannot be computed is absent. */
+        OptionLegAnalytics: {
+            /**
+             * @description Implied volatility in percent. Absent when the price admits none.
+             * @example 13.82
+             */
+            iv?: number;
+            /**
+             * @description Price change per ₹1 move in the underlying.
+             * @example 0.5122
+             */
+            delta?: number;
+            /**
+             * @description Change in delta per ₹1 move in the underlying.
+             * @example 0.000561
+             */
+            gamma?: number;
+            /**
+             * @description Price decay per calendar day in ₹, negative for long options.
+             * @example -9.4417
+             */
+            theta?: number;
+            /**
+             * @description Price change in ₹ per 1 volatility point.
+             * @example 14.3321
+             */
+            vega?: number;
+            /**
+             * @description Price change in ₹ per 1% move in the interest rate.
+             * @example 3.6102
+             */
+            rho?: number;
+            /**
+             * @description Value in ₹ if exercised now.
+             * @example 12.3
+             */
+            intrinsic?: number;
+            /**
+             * @description LTP minus intrinsic value, in ₹.
+             * @example 6.15
+             */
+            timeValue?: number;
+        };
+        /** @description Chain-level figures over the strikes returned. A value that cannot be computed is absent. */
+        OptionChainSummary: {
+            /**
+             * @description Strike nearest to spot.
+             * @example 1410
+             */
+            atmStrike?: number;
+            /**
+             * @description Mean of the ATM call and put IV, in percent.
+             * @example 13.9
+             */
+            atmIv?: number;
+            /**
+             * @description ATM call LTP plus ATM put LTP.
+             * @example 19.85
+             */
+            straddlePrice?: number;
+            /**
+             * @description Straddle as a percentage of spot.
+             * @example 1.41
+             */
+            expectedMovePct?: number;
+            /**
+             * @description Call open interest summed over the strikes returned.
+             * @example 15392500
+             */
+            totalCallOi: number;
+            /**
+             * @description Put open interest summed over the strikes returned.
+             * @example 8237500
+             */
+            totalPutOi: number;
+            /**
+             * @description Put-call ratio on open interest, over the strikes returned.
+             * @example 0.54
+             */
+            pcrOi?: number;
+            /**
+             * @description Strike where option writers' aggregate payout is smallest.
+             * @example 1410
+             */
+            maxPain?: number;
+        };
+        /** @description The inputs the analytics were computed from. */
+        OptionChainPricing: {
+            /** @example black-scholes */
+            model: string;
+            /**
+             * @description Option price the IV is solved from.
+             * @example ltp
+             */
+            priceBasis: string;
+            /**
+             * @description Underlying price used: the base instrument's LTP.
+             * @example 1412.3
+             */
+            spot: number;
+            /**
+             * Format: date
+             * @example 2026-09-29
+             */
+            expiry: string;
+            /**
+             * @description Years to the 15:30 IST close on expiry, ACT/365.
+             * @example 0.012
+             */
+            timeToExpiryYears: number;
+            /**
+             * @description Risk-free rate as a fraction.
+             * @example 0.065
+             */
+            rate: number;
+            /** @example 0 */
+            dividendYield: number;
+        };
+        /** @description A number for most indicators. A named set of numbers for STOCH (k, d), MACD (macd, signal, hist), DMI_14 (adx, plusDi, minusDi) and the pivots (pivot, r1 to r3, s1 to s3; PIVOT_CAMARILLA also r4 and s4). */
+        IndicatorValue: number | {
+            [key: string]: number;
+        };
+        /** @description One requested scrip. A scrip that could not be processed carries only tradingSymbol and `error`. */
+        TechnicalsResult: {
+            /**
+             * @description Trading symbol. For a scrip that failed, the identifier as sent (symbol or `segment@code`).
+             * @example RELIANCE-EQ
+             */
+            tradingSymbol: string;
+            /**
+             * @example NSE
+             * @enum {string}
+             */
+            exchange?: "NSE" | "BSE";
+            /**
+             * @description ES = equity, I = index.
+             * @example ES
+             * @enum {string}
+             */
+            segment?: "ES" | "I";
+            /**
+             * @description Opening time of the latest closed candle, Unix epoch seconds. Absent when there is none.
+             * @example 1790274600
+             */
+            asOf?: number;
+            /**
+             * @description Closed candles the values were computed from.
+             * @example 617
+             */
+            candles?: number;
+            /**
+             * @description Close of the latest closed candle. Absent when there is none.
+             * @example 1412.3
+             */
+            close?: number;
+            /** @description Keyed by indicator id. An indicator without enough history is absent. */
+            data?: {
+                [key: string]: components["schemas"]["IndicatorValue"];
+            };
+            /** @description Why this scrip failed. The request itself still succeeds. */
+            error?: {
+                /**
+                 * @description SCRIP_NOT_FOUND, INVALID_SCRIP, DATA_UNAVAILABLE or UNHANDLED_ERROR.
+                 * @example SCRIP_NOT_FOUND
+                 */
+                code: string;
+                /** @example No stock found for NOPE-EQ. */
+                message: string;
+            };
+        };
+        Technicals: {
+            /**
+             * @example D
+             * @enum {string}
+             */
+            timeframe: "1" | "5" | "15" | "D";
+            /** @description In request order, with repeated scrips collapsed. */
+            results: components["schemas"]["TechnicalsResult"][];
+        };
     };
     responses: never;
     parameters: never;
@@ -1467,45 +1795,6 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
-    "validate-token": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Success */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    /**
-                     * @example {
-                     *       "requestId": "a1b2c3",
-                     *       "data": true
-                     *     }
-                     */
-                    "application/json": {
-                        requestId: string;
-                        /** @description True when the bearer token is valid and its credential is active. */
-                        data: boolean;
-                    };
-                };
-            };
-            /** @description Error */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Error"];
-                };
-            };
-        };
-    };
     "generate-access-token": {
         parameters: {
             query: {
@@ -1531,7 +1820,13 @@ export interface operations {
                      *       "requestId": "a1b2c3",
                      *       "data": {
                      *         "accessToken": "eyJhbGciOi...",
-                     *         "expiresAt": "2026-09-28T06:30:56.123Z"
+                     *         "expiresAt": "2026-09-28T06:30:56.123Z",
+                     *         "dataPlan": {
+                     *           "active": true,
+                     *           "planCode": "DATA_MONTHLY",
+                     *           "expiresAt": "2026-10-15T18:29:59.999Z",
+                     *           "cancelAtPeriodEnd": false
+                     *         }
                      *       }
                      *     }
                      */
@@ -1620,7 +1915,13 @@ export interface operations {
                      *       "requestId": "a1b2c3",
                      *       "data": {
                      *         "accessToken": "eyJhbGciOi...",
-                     *         "expiresAt": "2026-09-28T06:30:56.123Z"
+                     *         "expiresAt": "2026-09-28T06:30:56.123Z",
+                     *         "dataPlan": {
+                     *           "active": true,
+                     *           "planCode": "DATA_MONTHLY",
+                     *           "expiresAt": "2026-10-15T18:29:59.999Z",
+                     *           "cancelAtPeriodEnd": false
+                     *         }
                      *       }
                      *     }
                      */
@@ -1698,12 +1999,12 @@ export interface operations {
                      */
                     validity: "DAY" | "IOC" | "YEAR";
                     /**
-                     * @description Quantity in units (a multiple of lot size for derivatives).
+                     * @description Quantity in units (a multiple of lot size for derivatives, MCX included). A quantity that is not a whole number of lots is rejected with QUANTITY_NOT_IN_LOTS on MCX.
                      * @example 10
                      */
                     quantity: number;
                     /**
-                     * @description Disclosed quantity (REGULAR DAY orders only).
+                     * @description Disclosed quantity in units (REGULAR DAY orders only).
                      * @example 0
                      */
                     disclosedQuantity?: number;
@@ -1747,7 +2048,7 @@ export interface operations {
         };
         responses: {
             /** @description Success */
-            200: {
+            201: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -1844,12 +2145,12 @@ export interface operations {
                      */
                     validity: "DAY" | "IOC" | "YEAR";
                     /**
-                     * @description Quantity in units (a multiple of lot size for derivatives).
+                     * @description Quantity in units (a multiple of lot size for derivatives, MCX included). A quantity that is not a whole number of lots is rejected with QUANTITY_NOT_IN_LOTS on MCX.
                      * @example 10
                      */
                     quantity: number;
                     /**
-                     * @description Disclosed quantity (REGULAR DAY orders only).
+                     * @description Disclosed quantity in units (REGULAR DAY orders only).
                      * @example 0
                      */
                     disclosedQuantity?: number;
@@ -2778,6 +3079,8 @@ export interface operations {
                      *         "ledgerBalance": 150000,
                      *         "todaysBalance": 155000.5,
                      *         "marginUtilized": 30000,
+                     *         "normalMarginUtilised": 30000,
+                     *         "mtfMarginUtilised": 0,
                      *         "marginAgainstAssets": 50000,
                      *         "todaysPayIn": 10000,
                      *         "todaysPayout": 5000,
@@ -3191,7 +3494,7 @@ export interface operations {
                      */
                     productType: "INTRADAY" | "DELIVERY";
                     /**
-                     * @description Quantity to square off.
+                     * @description Quantity to square off, in units (MCX included).
                      * @example 50
                      */
                     quantity: number;
@@ -3859,7 +4162,7 @@ export interface operations {
                      * @example NSE
                      * @enum {string}
                      */
-                    exchangeSegment?: "NSE" | "BSE" | "NSEFO" | "BSEFO" | "NSECDSFO" | "BSECDSFO" | "MCXFO";
+                    exchangeSegment?: "NSE" | "BSE" | "NSEFO" | "BSEFO" | "NSECDS" | "NSECDSFO" | "BSECDSFO" | "MCX" | "MCXFO";
                     /**
                      * @description Broker scrip code (token). Required when tradingSymbol is not sent.
                      * @example 2885
@@ -3981,7 +4284,7 @@ export interface operations {
                      * @example NSE
                      * @enum {string}
                      */
-                    exchangeSegment?: "NSE" | "BSE" | "NSEFO" | "BSEFO" | "NSECDSFO" | "BSECDSFO" | "MCXFO";
+                    exchangeSegment?: "NSE" | "BSE" | "NSEFO" | "BSEFO" | "NSECDS" | "NSECDSFO" | "BSECDSFO" | "MCX" | "MCXFO";
                     /**
                      * @description Broker scrip code (token). Required when tradingSymbol is not sent.
                      * @example 2885
@@ -4098,6 +4401,16 @@ export interface operations {
                      * @example 1
                      */
                     strikeCount?: number;
+                    /**
+                     * @description Add implied volatility and Greeks per leg, plus `summary` and `pricing`.
+                     * @default false
+                     */
+                    includeGreeks?: boolean;
+                    /**
+                     * @description Risk-free rate as a fraction (0.065 = 6.5%). Used only with includeGreeks. Defaults to 0.065.
+                     * @example 0.065
+                     */
+                    rate?: number;
                 };
             };
         };
@@ -4250,6 +4563,130 @@ export interface operations {
                     "application/json": {
                         requestId: string;
                         data: components["schemas"]["OptionChain"];
+                    };
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    technicals: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /**
+                     * @description Each item names one instrument by tradingSymbol, or by exchangeSegment + scripCode.
+                     * @example [
+                     *       {
+                     *         "tradingSymbol": "RELIANCE-EQ"
+                     *       },
+                     *       {
+                     *         "tradingSymbol": "NOPE-EQ"
+                     *       }
+                     *     ]
+                     */
+                    scrips: {
+                        /**
+                         * @description Trading symbol from the instrument list. Required unless exchangeSegment + scripCode are sent.
+                         * @example RELIANCE-EQ
+                         */
+                        tradingSymbol?: string;
+                        /**
+                         * @description Exchange segment. Required when tradingSymbol is not sent.
+                         * @enum {string}
+                         */
+                        exchangeSegment?: "NSE" | "BSE";
+                        /**
+                         * @description Broker scrip code (token). Required when tradingSymbol is not sent.
+                         * @example 2885
+                         */
+                        scripCode?: string;
+                    }[];
+                    /**
+                     * @description Candle size: 1, 5 or 15 minutes, or D for daily.
+                     * @example D
+                     * @enum {string}
+                     */
+                    timeframe: "1" | "5" | "15" | "D";
+                    /**
+                     * @description Indicators to compute; only these are returned.
+                     * @example [
+                     *       "SMA_20",
+                     *       "RSI_14",
+                     *       "MACD",
+                     *       "PIVOT_CLASSIC"
+                     *     ]
+                     */
+                    indicators: ("SMA_5" | "EMA_5" | "SMA_10" | "EMA_10" | "SMA_20" | "EMA_20" | "SMA_50" | "EMA_50" | "SMA_100" | "EMA_100" | "SMA_200" | "EMA_200" | "RSI_14" | "MACD_HIST" | "MACD" | "STOCH" | "STOCHRSI_14" | "ATR_14" | "ADX_14" | "DMI_14" | "UO" | "ROC" | "WILLR" | "PIVOT_CLASSIC" | "PIVOT_FIBONACCI" | "PIVOT_CAMARILLA")[];
+                };
+            };
+        };
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "requestId": "a1b2c3",
+                     *       "data": {
+                     *         "timeframe": "D",
+                     *         "results": [
+                     *           {
+                     *             "tradingSymbol": "RELIANCE-EQ",
+                     *             "exchange": "NSE",
+                     *             "segment": "ES",
+                     *             "asOf": 1790274600,
+                     *             "candles": 150,
+                     *             "close": 1412.3,
+                     *             "data": {
+                     *               "SMA_20": 1398.45,
+                     *               "RSI_14": 58.2143,
+                     *               "MACD": {
+                     *                 "macd": 6.4125,
+                     *                 "signal": 4.9875,
+                     *                 "hist": 1.425
+                     *               },
+                     *               "PIVOT_CLASSIC": {
+                     *                 "pivot": 1409.4333,
+                     *                 "r1": 1420.8667,
+                     *                 "r2": 1429.4333,
+                     *                 "r3": 1440.8667,
+                     *                 "s1": 1400.8667,
+                     *                 "s2": 1389.4333,
+                     *                 "s3": 1380.8667
+                     *               }
+                     *             }
+                     *           },
+                     *           {
+                     *             "tradingSymbol": "NOPE-EQ",
+                     *             "error": {
+                     *               "code": "SCRIP_NOT_FOUND",
+                     *               "message": "No stock found for NOPE-EQ."
+                     *             }
+                     *           }
+                     *         ]
+                     *       }
+                     *     }
+                     */
+                    "application/json": {
+                        requestId: string;
+                        data: components["schemas"]["Technicals"];
                     };
                 };
             };

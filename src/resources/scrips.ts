@@ -14,6 +14,7 @@ export type OhlcRequest = Json<paths['/scrips/ohlc']['post']['requestBody']>;
 export type HistoricalRequest = Json<paths['/scrips/historical']['post']['requestBody']>;
 export type IntradayRequest = Json<paths['/scrips/intraday']['post']['requestBody']>;
 export type OptionChainRequest = Json<paths['/scrips/option-chain']['post']['requestBody']>;
+export type TechnicalsRequest = Json<paths['/scrips/technicals']['post']['requestBody']>;
 
 /**
  * Which derivative family to list expiries for. Taken from the spec's own path
@@ -73,8 +74,20 @@ export class ScripsResource {
     return request(this.config, { method: 'POST', path: '/scrips/intraday', auth: 'bearer', body, signal });
   }
 
-  /** The option chain for one underlying and expiry. */
+  /**
+   * The option chain for one underlying and expiry. `includeGreeks` adds IV and
+   * Greeks per leg, plus `summary` and `pricing`.
+   */
   optionChain(body: OptionChainRequest, signal?: AbortSignal): Promise<Schemas['OptionChain']> {
     return request(this.config, { method: 'POST', path: '/scrips/option-chain', auth: 'bearer', body, signal });
+  }
+
+  /**
+   * Indicator values for up to 5 NSE/BSE equity or index instruments, from
+   * closed candles only. Needs a data plan. A scrip that fails carries `error`
+   * in its own result; the call still succeeds.
+   */
+  technicals(body: TechnicalsRequest, signal?: AbortSignal): Promise<Schemas['Technicals']> {
+    return request(this.config, { method: 'POST', path: '/scrips/technicals', auth: 'bearer', body, signal });
   }
 }

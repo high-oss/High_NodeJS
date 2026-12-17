@@ -1,0 +1,2 @@
+# Vendor files are kept byte for byte.
+vendor/** -text

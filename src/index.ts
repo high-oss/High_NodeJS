@@ -28,15 +28,19 @@ export type {
 } from './resources/portfolio.js';
 export type {
   ExpiryType, HistoricalRequest, IntradayRequest, OhlcRequest, OptionChainRequest, QuotesRequest,
+  TechnicalsRequest,
 } from './resources/scrips.js';
 
 export { HighFeed } from './feed/feed.js';
+export { FeedChannel } from './feed/channels.js';
+export { FeedExchange, FeedMode, ScripKey } from './feed/args.js';
+export type { FeedKeys, FeedRequest } from './feed/args.js';
 export type { HighFeedEventMap } from './feed/feed.js';
 export { HighFeedAuthError, HighFeedError } from './feed/errors.js';
 export type { FeedAuthFailureReason } from './feed/errors.js';
 export type {
   Depth, DepthLevel, DepthTickEvent, FeedKind, FeedTickEvent,
-  IndexTick, IndexTickEvent, Quote, QuoteTickEvent,
+  IndexTick, IndexTickEvent, Quote, QuoteTickEvent, ClientMessage, SystemMessage,
 } from './feed/models.js';
 
 export type { components, paths } from '../generated/openapi.js';

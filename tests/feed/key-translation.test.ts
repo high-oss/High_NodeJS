@@ -52,9 +52,8 @@ describe('translateScripKey', () => {
     expect(() => translateScripKey('')).toThrow(HighFeedError);
   });
 
-  it('rejects the six scripKeys the scrip master resolves to more than one index, naming every candidate', () => {
-    expect(() => translateScripKey('NSE@26002')).toThrow(/NSE@26002/);
-    expect(() => translateScripKey('NSE@26002')).toThrow(/Nifty FMCG/);
-    expect(() => translateScripKey('NSE@26002')).toThrow(/Nifty50 PR 2x Lev/);
+  it('resolves an index key the scrip master lists twice to the name the HIGH app subscribes', () => {
+    expect(feedTopicOf(translateScripKey('NSE@26002'))).toBe('nse_cm|Nifty FMCG');
+    expect(feedTopicOf(translateScripKey('NSE@26144'))).toBe('nse_cm|Nifty Housing');
   });
 });

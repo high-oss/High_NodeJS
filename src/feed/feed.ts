@@ -2,10 +2,13 @@
 // SPDX-License-Identifier: MIT
 
 import { EventEmitter } from 'node:events';
-import { WebSocket } from 'ws';
 
 import { type HighClientOptions, resolveConfig, type ResolvedConfig } from '../config.js';
+import { FeedExchange, type FeedKeys, FeedMode, type ScripKey } from './args.js';
+import { AsyncQueue } from './async-queue.js';
+import type { FeedChannel } from './channels.js';
 import { classifyAuthFailure, HighFeedAuthError, HighFeedError } from './errors.js';
+import { openVendorSession, type VendorSession } from './hypersync.js';
 import { type FeedIdentity, feedTopicOf, translateScripKey } from './key-translation.js';
 import {
   buildDepth,
@@ -13,24 +16,26 @@ import {
   buildQuote,
   buildTopOfBookDepth,
   changedWireKeys,
+  type ClientMessage,
   type FeedKind,
   type FeedTickEvent,
   mergeRaw,
   type RawTick,
+  type SystemMessage,
+  toLiteQuote,
 } from './models.js';
-import { AsyncQueue } from './async-queue.js';
 import {
-  type AuthAckNotOk,
-  type AuthAckOk,
+  type AuthAck,
+  CHANNELS,
+  FULL_MODE_CHANNELS,
   isAuthAck,
   isSubUnsubAck,
-  KIND_CHANNEL,
   KIND_PREFIX,
   type SubUnsubAck,
-  type SubUnsubFrame,
 } from './wire.js';
 
 export type {
+  ClientMessage,
   Depth,
   DepthLevel,
   DepthTickEvent,
@@ -40,6 +45,7 @@ export type {
   IndexTickEvent,
   Quote,
   QuoteTickEvent,
+  SystemMessage,
 } from './models.js';
 export { HighFeedAuthError, HighFeedError } from './errors.js';
 export type { FeedAuthFailureReason } from './errors.js';
@@ -51,6 +57,11 @@ interface Limits {
   readonly maxScripPerReq: number;
 }
 
+interface Pending<T> {
+  resolve: (value: T) => void;
+  reject: (error: unknown) => void;
+}
+
 /** What each event on `HighFeed` carries, for `on`/`once`/`off`. */
 export interface HighFeedEventMap {
   connected: [];
@@ -60,6 +71,8 @@ export interface HighFeedEventMap {
   quote: [event: Extract<FeedTickEvent, { kind: 'quote' }>];
   depth: [event: Extract<FeedTickEvent, { kind: 'depth' }>];
   index: [event: Extract<FeedTickEvent, { kind: 'index' }>];
+  systemMessage: [message: SystemMessage];
+  clientMessage: [message: ClientMessage];
 }
 
 // A closed socket, dead but never reconnected, is worse than one that keeps
@@ -67,15 +80,28 @@ export interface HighFeedEventMap {
 // rejection never reaches this path (see the plan's "auth is a gate" rule).
 const RECONNECT_BASE_DELAY_MS = 500;
 const RECONNECT_MAX_DELAY_MS = 30_000;
+// The backoff starts over only after a connection that lasted this long, so a
+// server that accepts and then drops one (e.g. over its connection limit) is
+// not retried in a tight loop.
+const STABLE_CONNECTION_MS = 30_000;
 
 // A dead-but-open socket delivers nothing and closes nothing on its own.
 // Any inbound frame — tick, ack, anything — resets this timer; its expiry is
 // treated as a transport failure and folds into the same reconnect path.
 const IDLE_TIMEOUT_MS = 45_000;
 
-function dedupe(keys: readonly string[]): string[] {
-  return [...new Set(keys)];
-}
+// Ticks kept for an async iterator that is behind, or was never started.
+const MAX_QUEUED_TICKS = 10_000;
+
+// The feed's limits. A server that declares lower ones is honoured.
+const MAX_SCRIPS_PER_REQUEST = 100;
+/** Unique scrip keys, however many ways each is subscribed. */
+const MAX_SCRIPS_PER_CONNECTION = 2000;
+
+const KINDS = ['quote', 'depth', 'index'] as const;
+const MODES = [FeedMode.LITE, FeedMode.FULL] as const;
+/** The prefix of each kind's merged tick state. */
+const STATE_PREFIX = { quote: 'sf', depth: 'dp', index: 'if' } as const;
 
 function chunk<T>(items: readonly T[], size: number): T[][] {
   const out: T[][] = [];
@@ -83,12 +109,15 @@ function chunk<T>(items: readonly T[], size: number): T[][] {
   return out;
 }
 
-function frameText(data: unknown): string {
-  if (typeof data === 'string') return data;
-  if (Array.isArray(data)) return Buffer.concat(data as Buffer[]).toString('utf8');
-  if (Buffer.isBuffer(data)) return data.toString('utf8');
-  if (data instanceof ArrayBuffer) return Buffer.from(data).toString('utf8');
-  return String(data);
+/** The distinct scrip keys and the mode a call asked for. */
+function readKeys(input: FeedKeys, mode: FeedMode | undefined, fallback: FeedMode): { keys: string[]; mode: FeedMode } {
+  const request = Array.isArray(input) ? undefined : (input as { scripKeys: readonly ScripKey[]; mode?: FeedMode });
+  const list = request ? request.scripKeys : (input as readonly (string | ScripKey)[]);
+  const chosen = mode ?? request?.mode ?? fallback;
+  if (chosen !== FeedMode.LITE && chosen !== FeedMode.FULL) {
+    throw new HighFeedError(`Unknown feed mode "${String(chosen)}" — expected "lite" or "full".`);
+  }
+  return { keys: [...new Set(list.map(String))], mode: chosen };
 }
 
 /**
@@ -113,34 +142,28 @@ function frameText(data: unknown): string {
  */
 export class HighFeed extends EventEmitter {
   private readonly config: ResolvedConfig;
-  private readonly queue = new AsyncQueue<FeedTickEvent>();
+  private readonly queue = new AsyncQueue<FeedTickEvent>(MAX_QUEUED_TICKS);
 
-  private readonly subscriptions: Record<FeedKind, Set<string>> = {
-    quote: new Set(),
-    depth: new Set(),
-    index: new Set(),
-  };
+  private readonly subscriptions = new Map<FeedChannel, Set<string>>();
   private readonly identities = new Map<string, FeedIdentity>();
   private readonly topicToScripKey = new Map<string, string>();
   private readonly rawState = new Map<string, RawTick>();
 
-  private ws?: WebSocket;
+  private session?: VendorSession;
   private state: FeedState = 'idle';
   private limits?: Limits;
   private connectPromise?: Promise<void>;
   private opQueue: Promise<unknown> = Promise.resolve();
 
-  private pendingAuthAck?: {
-    resolve: (ack: AuthAckOk | AuthAckNotOk) => void;
-    reject: (err: unknown) => void;
-  };
-  private pendingSubAck?: { resolve: (ack: SubUnsubAck) => void; reject: (err: unknown) => void };
+  private pendingAuthAck?: Pending<AuthAck>;
+  private pendingSubAck?: Pending<SubUnsubAck>;
 
   private idleTimer?: ReturnType<typeof setTimeout>;
   private reconnectTimer?: ReturnType<typeof setTimeout>;
   private reconnectAttempt = 0;
-  /** Set once a `cn` ack comes back NotOk; latched until the next successful auth. Suppresses auto-reconnect. */
-  private authFailed = false;
+  private connectedAt = 0;
+  /** Set when the token is rejected during a reconnect; the feed is then finished. */
+  private rejectedOnReconnect = false;
 
   constructor(options: HighClientOptions = {}) {
     super();
@@ -162,6 +185,12 @@ export class HighFeed extends EventEmitter {
     if (this.state === 'closed') {
       throw new HighFeedError('This HighFeed has been closed. Construct a new one to reconnect.');
     }
+    if (this.rejectedOnReconnect) {
+      throw new HighFeedError(
+        'The datafeed rejected this access token while reconnecting, so this HighFeed cannot be reused. ' +
+          'Construct a new one with a fresh token and subscribe again.',
+      );
+    }
     if (this.connectPromise) return this.connectPromise;
 
     this.connectPromise = this.openAndAuthenticate()
@@ -180,47 +209,51 @@ export class HighFeed extends EventEmitter {
   // `subscribeQuotes`/`subscribeDepth` reject an index key outright, pointing
   // the caller at `subscribeIndices` instead of silently accepting a key that
   // would never tick under the wrong channel — see `assertKindMatchesIndex`.
+  //
+  // Each takes a list of scrip keys (strings or `ScripKey`) or a `FeedRequest`.
+  // A key may be held in `lite` and `full` at once; unsubscribing one mode
+  // leaves the other. A `mode` argument wins over `FeedRequest.mode`.
 
-  /** Subscribes to quotes for `scripKeys`. Splits across requests to honour `maxScripPerReq`. */
-  subscribeQuotes(scripKeys: readonly string[]): Promise<void> {
-    return this.enqueue(() => this.doSubscribe(scripKeys, 'quote'));
+  /** Subscribes to quotes, `full` unless `mode` says otherwise. */
+  subscribeQuotes(keys: FeedKeys, mode?: FeedMode): Promise<void> {
+    return this.enqueue(() => this.doSubscribe(keys, 'quote', mode, FeedMode.FULL));
   }
 
-  unsubscribeQuotes(scripKeys: readonly string[]): Promise<void> {
-    return this.enqueue(() => this.doUnsubscribe(scripKeys, 'quote'));
+  unsubscribeQuotes(keys: FeedKeys, mode?: FeedMode): Promise<void> {
+    return this.enqueue(() => this.doUnsubscribe(keys, 'quote', mode, FeedMode.FULL));
   }
 
-  /** Requests an immediate quote refresh for already-subscribed keys, delivered like any other tick. */
-  snapshotQuotes(scripKeys: readonly string[]): Promise<void> {
-    return this.enqueue(() => this.doSnapshot(scripKeys, 'quote'));
+  /** Requests an immediate quote refresh for keys subscribed in that mode, delivered like any other tick. */
+  snapshotQuotes(keys: FeedKeys, mode?: FeedMode): Promise<void> {
+    return this.enqueue(() => this.doSnapshot(keys, 'quote', mode, FeedMode.FULL));
   }
 
-  /** Subscribes to the five-level book for `scripKeys`. Splits across requests to honour `maxScripPerReq`. */
-  subscribeDepth(scripKeys: readonly string[]): Promise<void> {
-    return this.enqueue(() => this.doSubscribe(scripKeys, 'depth'));
+  /** Subscribes to the five-level book. */
+  subscribeDepth(keys: FeedKeys): Promise<void> {
+    return this.enqueue(() => this.doSubscribe(keys, 'depth', FeedMode.FULL, FeedMode.FULL));
   }
 
-  unsubscribeDepth(scripKeys: readonly string[]): Promise<void> {
-    return this.enqueue(() => this.doUnsubscribe(scripKeys, 'depth'));
+  unsubscribeDepth(keys: FeedKeys): Promise<void> {
+    return this.enqueue(() => this.doUnsubscribe(keys, 'depth', FeedMode.FULL, FeedMode.FULL));
   }
 
   /** Requests an immediate depth refresh for already-subscribed keys, delivered like any other tick. */
-  snapshotDepth(scripKeys: readonly string[]): Promise<void> {
-    return this.enqueue(() => this.doSnapshot(scripKeys, 'depth'));
+  snapshotDepth(keys: FeedKeys): Promise<void> {
+    return this.enqueue(() => this.doSnapshot(keys, 'depth', FeedMode.FULL, FeedMode.FULL));
   }
 
-  /** Subscribes to `scripKeys` as indices. Every key must be one of the committed index keys. */
-  subscribeIndices(scripKeys: readonly string[]): Promise<void> {
-    return this.enqueue(() => this.doSubscribe(scripKeys, 'index'));
+  /** Subscribes to indices, `lite` unless `mode` says otherwise. Every key must be an index key. */
+  subscribeIndices(keys: FeedKeys, mode?: FeedMode): Promise<void> {
+    return this.enqueue(() => this.doSubscribe(keys, 'index', mode, FeedMode.LITE));
   }
 
-  unsubscribeIndices(scripKeys: readonly string[]): Promise<void> {
-    return this.enqueue(() => this.doUnsubscribe(scripKeys, 'index'));
+  unsubscribeIndices(keys: FeedKeys, mode?: FeedMode): Promise<void> {
+    return this.enqueue(() => this.doUnsubscribe(keys, 'index', mode, FeedMode.LITE));
   }
 
-  /** Requests an immediate index refresh for already-subscribed keys, delivered like any other tick. */
-  snapshotIndices(scripKeys: readonly string[]): Promise<void> {
-    return this.enqueue(() => this.doSnapshot(scripKeys, 'index'));
+  /** Requests an immediate index refresh for keys subscribed in that mode, delivered like any other tick. */
+  snapshotIndices(keys: FeedKeys, mode?: FeedMode): Promise<void> {
+    return this.enqueue(() => this.doSnapshot(keys, 'index', mode, FeedMode.LITE));
   }
 
   async close(): Promise<void> {
@@ -231,17 +264,11 @@ export class HighFeed extends EventEmitter {
       this.reconnectTimer = undefined;
     }
     this.queue.end();
+    this.rejectPending(new HighFeedError('This HighFeed was closed.'));
 
-    const ws = this.ws;
-    this.ws = undefined;
-    if (!ws) return;
-
-    if (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING) {
-      await new Promise<void>((resolve) => {
-        ws.once('close', () => resolve());
-        ws.close();
-      });
-    }
+    const session = this.session;
+    this.session = undefined;
+    await session?.close();
   }
 
   [Symbol.asyncIterator](): AsyncIterator<FeedTickEvent> {
@@ -282,187 +309,287 @@ export class HighFeed extends EventEmitter {
     return result;
   }
 
-  private async doSubscribe(scripKeys: readonly string[], kind: FeedKind): Promise<void> {
+  private async doSubscribe(
+    input: FeedKeys,
+    kind: FeedKind,
+    requested: FeedMode | undefined,
+    fallback: FeedMode,
+  ): Promise<void> {
     this.assertConnected();
-    const unique = dedupe(scripKeys);
-    if (unique.length === 0) return;
+    const { keys, mode } = readKeys(input, requested, fallback);
+    if (keys.length === 0) return;
 
-    for (const key of unique) {
+    const identities = keys.map((key) => {
       const identity = translateScripKey(key);
       this.assertKindMatchesIndex(key, kind, identity.isIndex);
-      this.identities.set(key, identity);
-    }
+      return [key, identity] as const;
+    });
 
-    const newKeys = unique.filter((key) => !this.subscriptions[kind].has(key));
+    const channel = CHANNELS[kind][mode];
+    const held = this.channelSet(channel);
+    const newKeys = keys.filter((key) => !held.has(key));
     if (newKeys.length === 0) return;
 
-    this.assertWithinConnLimit(newKeys.length);
-    await this.sendSubscribeFrames(newKeys, kind);
+    this.assertWithinConnLimit(newKeys);
 
-    for (const key of newKeys) {
-      this.subscriptions[kind].add(key);
-      this.topicToScripKey.set(feedTopicOf(this.identities.get(key)!), key);
+    // Routed before the request goes out: the first tick can beat the acknowledgement.
+    for (const [key, identity] of identities) {
+      this.identities.set(key, identity);
+      this.topicToScripKey.set(feedTopicOf(identity).toLowerCase(), key);
+    }
+    try {
+      await this.sendRequests(newKeys, kind, channel, 'sub', (key) => held.add(key));
+    } finally {
+      for (const key of newKeys) this.release(key, kind);
     }
   }
 
-  private async doUnsubscribe(scripKeys: readonly string[], kind: FeedKind): Promise<void> {
+  private async doUnsubscribe(
+    input: FeedKeys,
+    kind: FeedKind,
+    requested: FeedMode | undefined,
+    fallback: FeedMode,
+  ): Promise<void> {
     this.assertConnected();
-    const unique = dedupe(scripKeys).filter((key) => this.subscriptions[kind].has(key));
-    if (unique.length === 0) return;
+    const { keys, mode } = readKeys(input, requested, fallback);
+    const channel = CHANNELS[kind][mode];
+    const held = this.channelSet(channel);
+    const gone = keys.filter((key) => held.has(key));
+    if (gone.length === 0) return;
 
-    const limits = this.requireLimits();
-    for (const keyChunk of chunk(unique, limits.maxScripPerReq)) {
-      const topics = keyChunk.map((key) => feedTopicOf(this.identities.get(key)!));
-      await this.sendAndAwaitSubUnsubAck(
-        { type: `${KIND_PREFIX[kind]}u`, scrips: topics.join('&'), channelnum: KIND_CHANNEL[kind] },
-        'unsub',
-      );
-    }
-
-    for (const key of unique) {
-      this.subscriptions[kind].delete(key);
-      const stillNeeded = (['quote', 'depth', 'index'] as const).some((k) => this.subscriptions[k].has(key));
-      if (!stillNeeded) {
-        const identity = this.identities.get(key);
-        if (identity) this.topicToScripKey.delete(feedTopicOf(identity));
-        this.rawState.delete(`sf:${key}`);
-        this.rawState.delete(`dp:${key}`);
-        this.rawState.delete(`if:${key}`);
+    await this.sendRequests(gone, kind, channel, 'unsub', (key) => {
+      held.delete(key);
+      this.release(key, kind);
+      // A quote left on lite only stops updating the full-mode fields: drop them.
+      const merged = this.rawState.get(`sf:${key}`);
+      if (kind === 'quote' && mode === FeedMode.FULL && merged) {
+        this.rawState.set(`sf:${key}`, toLiteQuote(merged));
       }
-    }
-  }
-
-  private async doSnapshot(scripKeys: readonly string[], kind: FeedKind): Promise<void> {
-    this.assertConnected();
-    const unique = dedupe(scripKeys);
-    for (const key of unique) {
-      if (!this.subscriptions[kind].has(key)) {
-        throw new HighFeedError(
-          `Cannot request a snapshot for "${key}" under kind "${kind}" — subscribe to it first.`,
-        );
-      }
-    }
-    if (unique.length === 0) return;
-
-    const limits = this.requireLimits();
-    for (const keyChunk of chunk(unique, limits.maxScripPerReq)) {
-      const topics = keyChunk.map((key) => feedTopicOf(this.identities.get(key)!));
-      // The vendor sample's own snapshot request carries no channelnum and
-      // gets no dedicated acknowledgement — the refresh simply arrives as an
-      // ordinary tick frame, merged and delivered like any other.
-      this.sendRaw({ type: `${KIND_PREFIX[kind]}sp`, scrips: topics.join('&') });
-    }
-  }
-
-  private async sendSubscribeFrames(keys: readonly string[], kind: FeedKind): Promise<void> {
-    const limits = this.requireLimits();
-    for (const keyChunk of chunk(keys, limits.maxScripPerReq)) {
-      const topics = keyChunk.map((key) => feedTopicOf(this.identities.get(key)!));
-      await this.sendAndAwaitSubUnsubAck(
-        { type: `${KIND_PREFIX[kind]}s`, scrips: topics.join('&'), channelnum: KIND_CHANNEL[kind] },
-        'sub',
-      );
-    }
-  }
-
-  private sendAndAwaitSubUnsubAck(frame: SubUnsubFrame, expected: 'sub' | 'unsub'): Promise<SubUnsubAck> {
-    return new Promise<SubUnsubAck>((resolve, reject) => {
-      this.pendingSubAck = { resolve, reject };
-      try {
-        this.sendRaw(frame);
-      } catch (err) {
-        this.pendingSubAck = undefined;
-        reject(err);
-      }
-    }).then((ack) => {
-      if (ack.stat !== 'Ok') {
-        throw new HighFeedError(
-          `HIGH datafeed ${expected} request was refused (stCode ${ack.stCode}): ${ack.msg}`,
-        );
-      }
-      return ack;
     });
+  }
+
+  private async doSnapshot(
+    input: FeedKeys,
+    kind: FeedKind,
+    requested: FeedMode | undefined,
+    fallback: FeedMode,
+  ): Promise<void> {
+    this.assertConnected();
+    const { keys, mode } = readKeys(input, requested, fallback);
+    const held = this.channelSet(CHANNELS[kind][mode]);
+    for (const key of keys) {
+      if (!held.has(key)) {
+        throw new HighFeedError(
+          `Cannot request a snapshot for "${key}" under kind "${kind}" in ${mode} mode — subscribe to it first.`,
+        );
+      }
+    }
+
+    for (const keyChunk of chunk(keys, this.requireLimits().maxScripPerReq)) {
+      // A snapshot gets no acknowledgement: the refresh arrives as an ordinary tick.
+      this.send({ type: `${KIND_PREFIX[kind]}sp`, scrips: this.topics(keyChunk) });
+    }
+  }
+
+  private channelSet(channel: FeedChannel): Set<string> {
+    let set = this.subscriptions.get(channel);
+    if (!set) this.subscriptions.set(channel, (set = new Set()));
+    return set;
+  }
+
+  /** Whether `key` is subscribed under `kind`, in either mode. */
+  private holds(kind: FeedKind, key: string): boolean {
+    return MODES.some((mode) => this.subscriptions.get(CHANNELS[kind][mode])?.has(key));
+  }
+
+  /** Forgets what is no longer needed once `key` holds nothing under `kind`. */
+  private release(key: string, kind: FeedKind): void {
+    if (this.holds(kind, key)) return;
+    this.rawState.delete(`${STATE_PREFIX[kind]}:${key}`);
+    if (KINDS.some((other) => this.holds(other, key))) return;
+    const identity = this.identities.get(key);
+    if (identity) this.topicToScripKey.delete(feedTopicOf(identity).toLowerCase());
+  }
+
+  private topics(keys: readonly string[]): string {
+    return keys.map((key) => feedTopicOf(this.identities.get(key)!)).join('&');
+  }
+
+  private async sendRequests(
+    keys: readonly string[],
+    kind: FeedKind,
+    channel: FeedChannel,
+    action: 'sub' | 'unsub',
+    acknowledged: (key: string) => void,
+  ): Promise<void> {
+    const type = `${KIND_PREFIX[kind]}${action === 'sub' ? 's' : 'u'}`;
+    for (const keyChunk of chunk(keys, this.requireLimits().maxScripPerReq)) {
+      const ack = await this.awaitReply<SubUnsubAck>(
+        (pending) => (this.pendingSubAck = pending),
+        () => this.send({ type, scrips: this.topics(keyChunk), channelnum: channel }),
+        // An acknowledgement does not say which request it answers, so a late one
+        // would be taken for the next request's. Start on a new connection.
+        () => {
+          this.state = 'reconnecting';
+          this.session?.terminate();
+        },
+      );
+      if (ack.stat !== 'Ok') {
+        throw new HighFeedError(`HIGH datafeed ${action} request was refused (stCode ${ack.stCode}): ${ack.msg}`);
+      }
+      keyChunk.forEach(acknowledged);
+    }
+  }
+
+  private async awaitReply<T>(
+    register: (pending: Pending<T> | undefined) => void,
+    send: () => void,
+    onTimeout?: () => void,
+  ): Promise<T> {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      return await new Promise<T>((resolve, reject) => {
+        register({ resolve, reject });
+        timer = setTimeout(() => {
+          onTimeout?.();
+          reject(new HighFeedError(`The HIGH datafeed did not answer within ${this.config.timeoutMs}ms.`));
+        }, this.config.timeoutMs);
+        send();
+      });
+    } finally {
+      clearTimeout(timer);
+      register(undefined);
+    }
+  }
+
+  private send(request: object): void {
+    if (!this.session?.isOpen()) throw new HighFeedError('The HIGH datafeed socket is not open.');
+    // The request is not echoed in this error: the auth one carries the token.
+    if (!this.session.send(request)) throw new HighFeedError('The datafeed library refused to send a request.');
+  }
+
+  private rejectPending(error: Error): void {
+    this.pendingAuthAck?.reject(error);
+    this.pendingSubAck?.reject(error);
   }
 
   // -- Connection lifecycle ---------------------------------------------------
 
   private async openAndAuthenticate(): Promise<void> {
-    if (!this.config.accessToken) {
+    const token = this.config.accessToken;
+    if (!token) {
       throw new HighFeedError('HighFeed needs an accessToken. Pass it to the client, or set HIGH_ACCESS_TOKEN.');
     }
 
     this.state = 'connecting';
-    const ws = new WebSocket(this.config.wsBaseUrl);
-    this.ws = ws;
-
     this.config.logger.info(`HIGH feed -> connecting ${this.config.wsBaseUrl}`);
 
-    await new Promise<void>((resolve, reject) => {
-      const onOpen = () => {
-        cleanup();
-        resolve();
-      };
-      const onError = (err: Error) => {
-        cleanup();
-        reject(new HighFeedError(`Failed to open the datafeed socket: ${err.message}`));
-      };
-      const cleanup = () => {
-        ws.off('open', onOpen);
-        ws.off('error', onError);
-      };
-      ws.on('open', onOpen);
-      ws.on('error', onError);
-    });
+    let session: VendorSession | undefined;
+    let authenticated = false;
+    let socketError: string | undefined;
+    const current = () => session !== undefined && session === this.session;
+    const redact = (text: string) => text.split(token).join('REDACTED');
 
-    ws.on('message', (data: unknown) => this.handleMessage(frameText(data)));
-    ws.on('close', (code: number, reason: Buffer) => this.handleClose(code, reason.toString('utf8')));
-    ws.on('error', (err: Error) => {
-      this.config.logger.error('HIGH feed socket error', err.message);
-      this.safeEmitError(err);
-    });
-
-    this.state = 'authenticating';
-
-    // The auth frame goes first, and nothing else is sent until its
-    // acknowledgement arrives — no subscription may be queued ahead of it.
-    // `mode` is deliberately absent: it follows the customer's data plan and
-    // is filled in server-side. Never logged — it carries the access token.
-    const ack = await new Promise<AuthAckOk | AuthAckNotOk>((resolve, reject) => {
-      this.pendingAuthAck = { resolve, reject };
-      try {
-        this.sendRaw({ type: 'cn', sessionid: this.config.accessToken });
-      } catch (err) {
-        this.pendingAuthAck = undefined;
-        reject(err);
-      }
-    });
+    let ack: AuthAck;
+    try {
+      ack = await this.awaitReply<AuthAck>(
+        (pending) => (this.pendingAuthAck = pending),
+        () => {
+          session = openVendorSession(
+            this.config.wsBaseUrl,
+            { userAgent: this.config.userAgent, handshakeTimeoutMs: this.config.timeoutMs },
+            {
+              onOpen: () => {
+                if (!current()) return;
+                this.state = 'authenticating';
+                // The auth request goes first, and nothing else is sent until it
+                // is acknowledged. The library fills in the user mode itself.
+                try {
+                  this.send({ type: 'cn', sessionid: token });
+                } catch (error) {
+                  this.pendingAuthAck?.reject(error);
+                }
+              },
+              onText: (json) => {
+                if (current()) this.handleMessage(json);
+              },
+              onSystemMessage: (name, json, code) => {
+                if (current()) this.handleSystemMessage(name, json, code);
+              },
+              onActivity: () => {
+                if (current() && authenticated) this.resetIdleTimer();
+              },
+              onSocketError: (error) => {
+                socketError = redact(error.message);
+                if (!current() || !authenticated) return;
+                this.config.logger.error('HIGH feed socket error', socketError);
+                this.safeEmitError(new HighFeedError(`HIGH datafeed socket error: ${socketError}`));
+              },
+              onClose: (code, reason) => {
+                if (!current()) return;
+                if (authenticated) {
+                  this.handleClose(code, redact(reason));
+                  return;
+                }
+                this.session = undefined;
+                this.pendingAuthAck?.reject(
+                  new HighFeedError(
+                    socketError
+                      ? `Failed to open the datafeed socket: ${socketError}`
+                      : `The HIGH datafeed closed the connection before authenticating (code ${code}).`,
+                  ),
+                );
+              },
+            },
+          );
+          this.session = session;
+        },
+      );
+    } catch (error) {
+      if (current()) this.session = undefined;
+      session?.terminate();
+      if (error instanceof HighFeedError) throw error;
+      // e.g. a malformed wsBaseUrl
+      throw new HighFeedError(`Failed to open the datafeed socket: ${redact((error as Error).message)}`);
+    }
 
     if (ack.stat !== 'Ok') {
       const reason = classifyAuthFailure(ack.stCode, ack.msg);
-      this.authFailed = true;
       this.state = 'failed';
-      ws.close();
+      this.session = undefined;
+      void session?.close();
       throw new HighFeedAuthError({ stCode: ack.stCode, msg: ack.msg, reason });
     }
+    // The socket can drop between the acknowledgement and this line.
+    if (!current()) {
+      throw new HighFeedError('The HIGH datafeed closed the connection before it could be used.');
+    }
 
-    this.authFailed = false;
-    this.limits = { maxScripPerConn: ack.maxScripPerConn, maxScripPerReq: ack.maxScripPerReq };
+    authenticated = true;
+    this.connectedAt = Date.now();
+    this.limits = {
+      maxScripPerConn: Math.min(ack.maxScripPerConn ?? MAX_SCRIPS_PER_CONNECTION, MAX_SCRIPS_PER_CONNECTION),
+      maxScripPerReq: Math.min(ack.maxScripPerReq ?? MAX_SCRIPS_PER_REQUEST, MAX_SCRIPS_PER_REQUEST),
+    };
+    session!.liftConnectionLimit();
+    // The library refuses this on a protocol 1.0 server, which has no channel modes.
+    session!.send({ type: 'ful', channelnums: FULL_MODE_CHANNELS });
     this.state = 'connected';
     this.resetIdleTimer();
   }
 
   private handleClose(code: number, reason: string): void {
     this.clearIdleTimer();
-    this.ws = undefined;
-    // A deliberate close(), or a close that followed an auth rejection we
-    // already surfaced, must never trigger the automatic reconnect loop — the
-    // server told us, in-band, that it will keep refusing.
-    if (this.state === 'closed' || this.authFailed) return;
+    this.session = undefined;
+    this.rejectPending(new HighFeedError(`The HIGH datafeed connection closed (code ${code}).`));
+    if (this.state === 'closed') return;
+    if (Date.now() - this.connectedAt >= STABLE_CONNECTION_MS) this.reconnectAttempt = 0;
     this.emit('disconnected', { code, reason });
     this.scheduleReconnect();
   }
 
   private scheduleReconnect(): void {
+    if (this.reconnectTimer || this.state === 'closed') return;
     this.state = 'reconnecting';
     const delay = Math.min(RECONNECT_BASE_DELAY_MS * 2 ** this.reconnectAttempt, RECONNECT_MAX_DELAY_MS);
     this.reconnectAttempt += 1;
@@ -476,35 +603,48 @@ export class HighFeed extends EventEmitter {
   }
 
   private runReconnectAttempt(): void {
-    this.openAndAuthenticate()
-      .then(() => this.resubscribeAll())
-      .then(() => {
-        this.reconnectAttempt = 0;
-        this.emit('connected');
-      })
-      .catch((err: unknown) => {
-        if (err instanceof HighFeedAuthError) {
-          // Never retried or reconnected — the server will keep refusing. This
-          // is the one reconnect-path failure a caller truly needs to know
-          // about, so it always reaches "error" (safely — see safeEmitError).
-          this.safeEmitError(err);
-          return;
-        }
-        // A single failed reconnect attempt is expected, self-healing
-        // behaviour, not something that should be capable of crashing a host
-        // process that never attached an "error" listener (Node's
-        // EventEmitter throws on an unheard "error"). Log it and try again.
-        this.config.logger.warn(
-          `HIGH feed reconnect attempt failed: ${err instanceof Error ? err.message : String(err)}`,
-        );
-        if (this.state !== 'closed') this.scheduleReconnect();
-      });
+    // Queued, so a caller's subscribe cannot interleave with the replay.
+    this.enqueue(async () => {
+      if (this.state === 'closed') return;
+      await this.openAndAuthenticate();
+      await this.resubscribeAll();
+      this.emit('connected');
+    }).catch((err: unknown) => {
+      if (this.state === 'closed') return;
+      if (err instanceof HighFeedAuthError) {
+        // Never retried or reconnected — the server will keep refusing. This
+        // is the one reconnect-path failure a caller truly needs to know
+        // about, so it always reaches "error" (safely — see safeEmitError).
+        this.connectPromise = undefined;
+        this.rejectedOnReconnect = true;
+        this.safeEmitError(err);
+        return;
+      }
+      // A single failed reconnect attempt is expected, self-healing
+      // behaviour, not something that should be capable of crashing a host
+      // process that never attached an "error" listener (Node's
+      // EventEmitter throws on an unheard "error"). Log it and try again.
+      this.config.logger.warn(
+        `HIGH feed reconnect attempt failed: ${err instanceof Error ? err.message : String(err)}`,
+      );
+      // A replay that failed on a live socket starts again on a new one; its
+      // close schedules the next attempt.
+      if (this.session) this.session.terminate();
+      else this.scheduleReconnect();
+    });
   }
 
   private async resubscribeAll(): Promise<void> {
-    for (const kind of ['quote', 'depth', 'index'] as const) {
-      const keys = [...this.subscriptions[kind]];
-      if (keys.length > 0) await this.sendSubscribeFrames(keys, kind);
+    // The new connection starts from fresh snapshots.
+    this.rawState.clear();
+    for (const kind of KINDS) {
+      for (const mode of MODES) {
+        const channel = CHANNELS[kind][mode];
+        // Depth has one channel for both modes: replay it once.
+        if (mode === FeedMode.FULL && channel === CHANNELS[kind][FeedMode.LITE]) continue;
+        const keys = [...(this.subscriptions.get(channel) ?? [])];
+        if (keys.length > 0) await this.sendRequests(keys, kind, channel, 'sub', () => {});
+      }
     }
   }
 
@@ -514,7 +654,7 @@ export class HighFeed extends EventEmitter {
       this.config.logger.warn(
         `HIGH feed <- no messages for ${IDLE_TIMEOUT_MS}ms; treating the connection as stale`,
       );
-      this.ws?.terminate();
+      this.session?.terminate();
     }, IDLE_TIMEOUT_MS);
     this.idleTimer.unref?.();
   }
@@ -526,48 +666,68 @@ export class HighFeed extends EventEmitter {
 
   // -- Message handling ---------------------------------------------------
 
-  private sendRaw(frame: unknown): void {
-    if (!this.ws || this.ws.readyState !== WebSocket.OPEN) {
-      throw new HighFeedError('The HIGH datafeed socket is not open.');
+  private handleMessage(json: string): void {
+    try {
+      const parsed: unknown = JSON.parse(json);
+      for (const item of Array.isArray(parsed) ? parsed : [parsed]) {
+        if (!item || typeof item !== 'object') continue;
+        this.handleRecord(item as Record<string, unknown>);
+      }
+    } catch (error) {
+      // The library swallows what its callbacks throw, so report it here.
+      this.safeEmitError(error instanceof Error ? error : new HighFeedError(String(error)));
     }
-    this.ws.send(JSON.stringify(frame));
   }
 
-  private handleMessage(raw: string): void {
-    this.resetIdleTimer();
-
-    let parsed: unknown;
-    try {
-      parsed = JSON.parse(raw);
-    } catch {
-      this.config.logger.warn('HIGH feed <- received a non-JSON frame; ignoring it');
+  private handleRecord(record: Record<string, unknown>): void {
+    if (isAuthAck(record)) {
+      this.pendingAuthAck?.resolve(record as unknown as AuthAck);
+      return;
+    }
+    if (isSubUnsubAck(record)) {
+      this.pendingSubAck?.resolve(record as unknown as SubUnsubAck);
       return;
     }
 
-    for (const item of Array.isArray(parsed) ? parsed : [parsed]) {
-      if (!item || typeof item !== 'object') continue;
-      const record = item as Record<string, unknown>;
-
-      if (isAuthAck(record)) {
-        const pending = this.pendingAuthAck;
-        this.pendingAuthAck = undefined;
-        pending?.resolve(record as unknown as AuthAckOk | AuthAckNotOk);
-        continue;
-      }
-      if (isSubUnsubAck(record)) {
-        const pending = this.pendingSubAck;
-        this.pendingSubAck = undefined;
-        pending?.resolve(record as unknown as SubUnsubAck);
-        continue;
-      }
-
-      const name = record['name'];
-      if (name === 'sf' || name === 'dp' || name === 'if') {
-        this.handleTick(record, name);
-        continue;
-      }
-      this.config.logger.debug('HIGH feed <- unrecognised frame', record);
+    const name = record['name'];
+    if (name === 'sf' || name === 'dp' || name === 'if') {
+      this.handleTick(record, name);
+      return;
     }
+    const type = record['type'];
+    if (type === 'mg' || type === 'mg msg') {
+      this.handleClientMessage(record);
+      return;
+    }
+    this.config.logger.debug('HIGH feed <- unrecognised message', record);
+  }
+
+  private handleSystemMessage(name: string, json: string, code: number): void {
+    // The library wraps the text the server sent in {"data":{"msg":…}} without encoding it.
+    const text = json.slice('{"data":{"msg":'.length, -'}}'.length);
+    let message: unknown = text;
+    try {
+      message = JSON.parse(text);
+    } catch {
+      // Not JSON: hand it over as received.
+    }
+    try {
+      this.emit('systemMessage', { code, name, message } satisfies SystemMessage);
+    } catch (error) {
+      this.safeEmitError(error as Error);
+    }
+  }
+
+  private handleClientMessage(record: Record<string, unknown>): void {
+    const exchange = Object.values(FeedExchange).find(
+      (candidate) => translateScripKey(`${candidate}@0`).feedSegment === record['exch'],
+    );
+    const token = String(record['token'] ?? '');
+    this.emit('clientMessage', {
+      message: String(record['msg'] ?? ''),
+      ...(typeof record['num'] === 'number' && { number: record['num'] }),
+      ...(exchange && /^\d+$/.test(token) && { scripKey: `${exchange}@${token}` }),
+    } satisfies ClientMessage);
   }
 
   private handleTick(record: Record<string, unknown>, name: 'sf' | 'dp' | 'if'): void {
@@ -575,15 +735,16 @@ export class HighFeed extends EventEmitter {
     const tk = record['tk'];
     if (typeof e !== 'string' || (typeof tk !== 'string' && typeof tk !== 'number')) return;
 
-    const topic = `${e}|${tk}`;
+    const topic = `${e}|${tk}`.toLowerCase();
     const scripKey = this.topicToScripKey.get(topic);
     if (!scripKey) return; // A tick for something we no longer track — never crash on it.
 
     const bucketKey = `${name}:${scripKey}`;
     const raw = record as RawTick;
-    const merged = mergeRaw(this.rawState.get(bucketKey), raw);
+    const previous = this.rawState.get(bucketKey);
+    const merged = mergeRaw(previous, raw);
     this.rawState.set(bucketKey, merged);
-    const changed = changedWireKeys(raw);
+    const changed = changedWireKeys(raw, previous);
 
     if (name === 'sf') {
       const quoteResult = buildQuote(scripKey, merged, changed);
@@ -637,14 +798,15 @@ export class HighFeed extends EventEmitter {
     return this.limits;
   }
 
-  private assertWithinConnLimit(additional: number): void {
-    const limits = this.requireLimits();
-    const current =
-      this.subscriptions.quote.size + this.subscriptions.depth.size + this.subscriptions.index.size;
-    if (current + additional > limits.maxScripPerConn) {
+  /** A key counts once, whichever kinds and modes hold it. */
+  private assertWithinConnLimit(keys: readonly string[]): void {
+    const limit = this.requireLimits().maxScripPerConn;
+    const held = new Set([...this.subscriptions.values()].flatMap((set) => [...set]));
+    const additional = keys.filter((key) => !held.has(key)).length;
+    if (additional > 0 && held.size + additional > limit) {
       throw new HighFeedError(
         `Subscribing to ${additional} more scrip(s) would exceed maxScripPerConn ` +
-          `(${limits.maxScripPerConn}); ${current} already subscribed.`,
+          `(${limit}); ${held.size} already subscribed. Nothing was sent.`,
       );
     }
   }
